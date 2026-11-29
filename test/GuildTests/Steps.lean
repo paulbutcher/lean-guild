@@ -29,7 +29,8 @@ def steps (f : Facts) : List Facts :=
   | .overtaken => [{ f with isOpen := false }, { f with overtaken := false, kind := .task }]
   | .withHuman =>
     if f.kind == .releaseDecision then [{ f with overtaken := true }, { f with isOpen := false }]
-    else if f.kind == .recommendation || f.kind == .kitDecision then [{ f with isOpen := false }]
+    else if f.kind == .recommendation then [{ f with isOpen := false }, { f with adopted := true, hold := .blocked }]
+    else if f.kind == .kitDecision then [{ f with isOpen := false }]
     else holdSteps f .withHuman
   | n@.upstream | n@.waiting | n@.invalid | n@.blocked | n@.blockedWithoutReason => holdSteps f n
   | .reviewed =>
@@ -52,6 +53,7 @@ def steps (f : Facts) : List Facts :=
   | .toDo =>
     [{ f with isOpen := false }, { f with openPr := true }, { f with hold := .blocked },
      { f with hold := .waiting }, { f with hold := .human }]
+  | .adopted => [{ f with isOpen := false }]
   | .closed => []
 
 end Issue

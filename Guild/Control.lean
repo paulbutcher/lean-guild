@@ -12,11 +12,22 @@ takes effect without a restart. -/
 
 namespace Guild.Control
 
+def pausedFile (dir : System.FilePath) : System.FilePath := dir / "paused"
+def drainingFile (dir : System.FilePath) : System.FilePath := dir / "draining"
+def stoppedFile (dir : System.FilePath) (agent : String) : System.FilePath := dir / s!"stopped-{agent}"
+def stopRunFile (dir : System.FilePath) (run : Nat) : System.FilePath := dir / s!"stop-run-{run}"
+
 /-- Nothing changes in the forge but by the human: no run starts, a run under way stops, and the
 gatekeeper approves and releases nothing. -/
-def paused (dir : System.FilePath) : IO Bool := (dir / "paused").pathExists
+def paused (dir : System.FilePath) : IO Bool := (pausedFile dir).pathExists
 
 /-- Runs under way finish, and none starts. -/
-def draining (dir : System.FilePath) : IO Bool := (dir / "draining").pathExists
+def draining (dir : System.FilePath) : IO Bool := (drainingFile dir).pathExists
+
+/-- The agent takes no work, which the reference ignores. -/
+def stopped (dir : System.FilePath) (agent : String) : IO Bool := (stoppedFile dir agent).pathExists
+
+/-- The human asked for the run to stop. -/
+def stopAsked (dir : System.FilePath) (run : Nat) : IO Bool := (stopRunFile dir run).pathExists
 
 end Guild.Control

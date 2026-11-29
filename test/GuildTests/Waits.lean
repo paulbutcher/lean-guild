@@ -25,8 +25,8 @@ theorem milestone_rank_le : ∀ n, Milestone.rank n ≤ 3 := by intro n; cases n
 /-- What holds a release is an issue something holds, which waits on no release. -/
 theorem held_issue_rank : ∀ f : Guild.Issue.Facts, f.valid → f.isOpen → f.hold ≠ .none →
     Issue.rank (Guild.Issue.state f).name = 0 := by
-  intro ⟨a, b, c, d, e, g, h, i, j, k, l, m, n⟩
-  revert a b c d e g h i j k l m n; decide +kernel
+  intro ⟨a, b, c, d, e, g, h, i, j, k, l, m, n, o⟩
+  revert a b c d e g h i j k l m n o; decide +kernel
 
 /-! ## The loop rule -/
 

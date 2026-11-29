@@ -29,13 +29,18 @@ def key {N} (s : State N) : N × List Role := (s.name, s.holders)
 
 end State
 
+/-- What waits on the human: the units whose holders, as the ledger records them, include the
+human. -/
+def heldByHuman (units : List (String × List String)) : List String :=
+  (units.filter fun (_, hs) => hs.contains Role.human.label).map (·.1)
+
 /-- What holds an issue or pull request, whatever its kind, the first that applies:
-`needs-human` the human hasn't answered, or assigned to them by hand; an upstream issue; an
-unanswered `Waiting-on:`; a `Blocked-by:` line that is invalid (naming the item itself, or
-closing a loop of waits); a `Blocked-by:` line naming an open, unreleased item; the `blocked`
-label with no such line. -/
+`needs-human` the human hasn't answered, or assigned to them by hand; an upstream issue, the
+human's while an item waits on it (`blocking`); an unanswered `Waiting-on:`; a `Blocked-by:` line
+that is invalid (naming the item itself, or closing a loop of waits); a `Blocked-by:` line naming
+an open, unreleased item; the `blocked` label with no such line. -/
 inductive Hold
-  | none | human | upstream | waiting | invalid | blocked | bareLabel
+  | none | human | blocking | upstream | waiting | invalid | blocked | bareLabel
   deriving DecidableEq, Repr, Inhabited
 
 /-- The names of the states a hold gives, which issues and pull requests share. -/
@@ -51,6 +56,8 @@ class HoldNames (N : Type) where
 def Hold.state {N} [HoldNames N] : Hold → Option (State N)
   | .none => Option.none
   | .human => some { name := HoldNames.withHuman, holders := [.human], step := "decide" }
+  | .blocking => some { name := HoldNames.upstream, holders := [.human],
+                        step := "an item waits on it: comment on it, or close it, once it is fixed upstream" }
   | .upstream => some { name := HoldNames.upstream, holders := [.world] }
   | .waiting => some { name := HoldNames.waiting, holders := [.waited],
                        step := "answer, or do what it waits for" }

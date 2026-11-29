@@ -6,6 +6,7 @@ module
 
 public import Guild.Agent.Runner
 public import Guild.Agent.Env
+public import Guild.Control
 
 /-! `guild-runner`, which the container's entry point runs for the life of the container, and
 `guild-runner stop`, which interrupts the current run. Besides the agent's own settings it reads
@@ -137,7 +138,7 @@ def run (e : Env) (id : Nat) (triggers : List String) : IO Unit := do
       if ← (stopFile e).pathExists then
         IO.FS.removeFile (stopFile e)
         interrupted.set true; log "interrupting the run"; interrupt child.pid; break
-      if ← (e.control / s!"stop-run-{id}").pathExists then
+      if ← Control.stopAsked e.control id then
         interrupted.set true; log "interrupting the run, as the human asked"; interrupt child.pid; break
       IO.sleep 1000
   let mut result : Option Json := none

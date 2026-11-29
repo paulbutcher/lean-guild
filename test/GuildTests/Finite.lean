@@ -21,7 +21,7 @@ instance : Finite Bool := ⟨[false, true], by decide⟩
 
 open Guild in
 instance : Finite Hold :=
-  ⟨[.none, .human, .upstream, .waiting, .invalid, .blocked, .bareLabel], by intro a; cases a <;> decide⟩
+  ⟨[.none, .human, .blocking, .upstream, .waiting, .invalid, .blocked, .bareLabel], by intro a; cases a <;> decide⟩
 
 open Guild.Issue in
 instance : Finite Kind :=

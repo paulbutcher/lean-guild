@@ -63,9 +63,11 @@ def spell (t : T) : ExceptT String IO (List String) := do
   t.handled
   return found
 
+/-- The human holds exactly `items`. -/
 def waiting (t : T) (items : List (String × Nat)) : IO Unit := do
-  t.run (exec "DELETE FROM human_waits")
-  for (r, n) in items do t.run (exec "INSERT INTO human_waits (repo, number) VALUES (?,?)" [r, n])
+  t.run (exec "DELETE FROM units")
+  for (r, n) in items do
+    t.run (exec "INSERT INTO units (unit, kind, state, holders, step, since, seen) VALUES (?, 'issue', 'with the human', '[\"human\"]', '', 0, 0)" [itemUnit r n])
 
 def idle : List (String × (T → Check)) := [
   ("a restart starts a quiet spell", fun t => do
@@ -329,7 +331,7 @@ def backups : List (String × (T → Check)) := [
 def statusReads : List (String × (T → Check)) := [
   ("what waits on the human follows the evaluations", fun t => do
     t.issue core 1 "core" ["needs-human"] (assignees := [human])
-    t.pull core 2 "core" (requested := [human])
+    t.pull core 2 "core" (requested := [human]) (ci := .success)
     t.issue core 3 "core" ["request", "accepted"]
     for n in [1, 2, 3] do t.evaluate core n
     same (← t.io waitingForHuman) [s!"{core}#1", s!"{core}#2"]

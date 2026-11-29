@@ -57,7 +57,7 @@ structure Facts where
   deriving DecidableEq, Repr, Inhabited
 
 def Facts.valid (f : Facts) : Bool :=
-  f.hold != .upstream &&
+  f.hold != .upstream && f.hold != .blocking &&
   (!f.ciLate || f.ci == .none || f.ci == .running) &&
   (!f.checkLate || f.mergeable == .unknown) &&
   (!f.stuck || f.scheduled)

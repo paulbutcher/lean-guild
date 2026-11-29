@@ -56,6 +56,7 @@ theorem worldBounded : ∀ f : Facts, f.valid → (steps f).all (onceEach f) := 
   cases h
   case none => exact onceEach_core a b c d e g i j k l m n p hv
   case upstream => simp [Facts.valid] at hv
+  case blocking => simp [Facts.valid] at hv
   all_goals
     simp only [List.all_eq_true]
     intro g' hg

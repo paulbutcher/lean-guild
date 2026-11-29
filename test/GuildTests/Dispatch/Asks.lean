@@ -194,7 +194,8 @@ def notices : List (String × (T → Check)) := [
     t.issue coord 31 "core" ["upstream", "upstream:engine", "blocking"]
     t.evaluate coord 31
     same (← t.queued "engineer") ["upstream-blocking"]
-    same (← t.state s!"{coord}#31") (some ("upstream", ["world"]))),
+    same (← t.state s!"{coord}#31") (some ("upstream", ["human"])) "an item waits on it: the human's"
+    ensure ((← t.itemOf coord 31).any (·.assignees.contains human)) "assigned to the human"),
   ("28: the owner is told when someone else makes it a priority", fun t => do
     t.issue core 2 "scale" ["request", "accepted", "priority"] (events := [← t.label "priority" true 100 human])
     t.issue core 3 "scale" ["request", "accepted", "priority"] (events := [← t.label "priority" true 100 "core"])

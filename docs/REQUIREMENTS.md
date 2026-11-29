@@ -42,6 +42,23 @@ The guild is a kit that runs a team of Claude Code agents on a Lean project thro
 - Property 8: every cycle through the world is bounded. CI re-runs are counted per head commit from the forge, not the agent's memory; `forge ci --rerun` refuses past the limit (default one); reaching it sends the human a notice. Every other step that hands a unit to the world is checked for the same loop.
 - A run budget per unit: when a unit's agent runs, counted from the ledger, reach the budget, the human gets one notice; marking it seen restarts the count. It is proved as a bound that holds whatever the states say.
 
+## Derived states
+
+- **One definition each, and everything else a view of it.** The status JSON, the kit summary, the web UI, the wakes and the dispatcher's writes to the forge are computed from the definitions below, never by a rule of their own.
+- **A kept copy is checked.** The ledger keeps copies for speed. The randomised world test checks that, once quiet, evaluating an open item afresh changes none of its copies, and that the human is assigned exactly the open items that wait on them.
+- **A recommendation the coordinator adopted** (a `Blocked-by:` line of its names the request it filed) is blocked while that request is open, then the coordinator's, to close. One it hasn't adopted is the human's, to decide and close, as in the reference.
+
+| Derived state | Its one definition | Kept copies, and views |
+| --- | --- | --- |
+| A unit's state, holders and step | `Issue.state`, `Pull.state`, `Release.state`, `Milestone.state` and `Kit.state`, from the facts in `Guild/Dispatcher/Facts.lean` | `units`, written by `stateOwes`; the status JSON's `units`; the UI's work in progress |
+| What each agent owes | the state's agent holders, resolved by `stateOwes` | `obligations`, kept by `sync`; wakes; the agents page |
+| What waits on the human | `heldByHuman`: the units the human holds | the human's assignments in the forge; `waiting_on_you`; the summary's count; the coordinator's idle summary |
+| What an item's `Blocked-by:` lines name, and whether they block it | `blockedByLines` and `blockedRules` | `blocked_by` and `waits`; the `blocked` label; `blocking` on upstream issues |
+| Whether CI may be running | `ciRepos`: repositories a webhook marked, or a check found busy | `ci`; the summary; what a drain waits for |
+| Paused, draining, an agent stopped, a run asked to stop | `Guild.Control`: files in `control/` | the dispatcher's claims and `agentState`; the gatekeeper; the runner; the UI |
+| Drained | `drained`: draining with nothing under way | `drained`; the summary; the kit page |
+| A unit's run budget | `Budget`, over the runs in the ledger | the budget notice |
+
 ## Facts and wakes
 
 - **A fact comes from its most direct source.** Whether work is unreleased comes from the release (commits on `main` since its last tag, and a `Released in` comment on the issue), never from a label alone: an issue labelled `ready-for-release` after the tag that contains its work is released, the dispatcher commenting `Released in` on it when the tag holds every pull request merged for it, and `main` with nothing since its last tag but changelog lines wakes no release.

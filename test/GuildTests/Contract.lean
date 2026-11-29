@@ -230,6 +230,18 @@ def compared (e : Env) : T Unit := do
   ensure ((← lift (e.admin.compare e.repo tag head)) == since) "main's head by its sha compares otherwise"
   ensure ((← lift (e.admin.compare e.repo s!"none-{e.suffix}" "main")).isNone) "an unknown ref compares"
 
+def assignments (e : Env) : T Unit := do
+  let n ← lift (e.owner.createIssue e.repo { title := s!"assigned-{e.suffix}" })
+  let who := e.reviewer.account
+  lift (e.admin.setAssignees e.repo n [who])
+  settle e
+  lift (e.owner.setAssignees e.repo n [])
+  let seen := (← lift (e.admin.timeline e.repo n)).filterMap fun en => match en.event with
+    | .assign a removed => some (en.actor, a, removed)
+    | _ => none
+  ensure (seen == [(e.admin.account, who, false), (e.owner.account, who, true)])
+    s!"the timeline's assignments: {seen}"
+
 def checks : List (String × (Env → T Unit)) :=
   [("a label filter is exact", labelFilter),
    ("labels from an account that may not write are dropped", droppedLabels),
@@ -241,7 +253,8 @@ def checks : List (String × (Env → T Unit)) :=
    ("a merge scheduled once everything passed never fires", scheduledStuck),
    ("only the listed mergers merge, until the list is lifted", narrowedMergers),
    ("re-runs are counted from the forge", reruns),
-   ("a merge names its commit, and a comparison what each commit since a tag changed", compared)]
+   ("a merge names its commit, and a comparison what each commit since a tag changed", compared),
+   ("the timeline says who assigned and unassigned whom", assignments)]
 
 /-- Runs every check against a forge with a `main` branch, printing each result. -/
 def run (name : String) (e : Env) : IO Bool := do

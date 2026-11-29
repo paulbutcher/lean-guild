@@ -6,6 +6,7 @@ module
 
 public import Guild.Forge
 public import Json
+public import Guild.Control
 
 /-! The human's brakes, as files in `control/` with the reference's names and meanings, so either
 kit sees the other's; and what pausing and resuming do in the forge, in the human's name, as the
@@ -69,7 +70,7 @@ def Brakes.recorded (b : Brakes) : IO (List Paused) := do
 forge says; then every scheduled merge is cancelled and recorded for `resume`, and only the human
 may merge into each `main`. -/
 def Brakes.pause (b : Brakes) : IO (List String) := do
-  touch (b.control / "paused")
+  touch (Control.pausedFile b.control)
   let log ← IO.mkRef ["Paused: no run starts, and runs under way stop at their next step."]
   let mut recorded ← b.recorded
   for repo in b.repos do
@@ -86,14 +87,14 @@ def Brakes.pause (b : Brakes) : IO (List String) := do
   log.get
 
 def Brakes.drain (b : Brakes) : IO (List String) := do
-  touch (b.control / "draining")
+  touch (Control.drainingFile b.control)
   return ["Draining: runs under way finish, and no run starts until you resume."]
 
 /-- The brakes off. After a pause, every merge list is restored, and each cancelled merge is made,
 or scheduled again where it can't go ahead yet, in the human's name. -/
 def Brakes.resume (b : Brakes) : IO (List String) := do
-  unless ← (b.control / "paused").pathExists do
-    removeIfThere (b.control / "draining")
+  unless ← Control.paused b.control do
+    removeIfThere (Control.drainingFile b.control)
     return ["Resumed: agents start work again."]
   let log ← IO.mkRef []
   for repo in b.repos do
@@ -113,17 +114,17 @@ def Brakes.resume (b : Brakes) : IO (List String) := do
       | some other => log.modify (· ++ [s!"Couldn't schedule {r.repo}#{r.number}'s merge: {repr other}."])
       | none => pure ()
   removeIfThere b.pausedMerges
-  removeIfThere (b.control / "paused")
-  removeIfThere (b.control / "draining")
+  removeIfThere (Control.pausedFile b.control)
+  removeIfThere (Control.drainingFile b.control)
   log.modify (· ++ ["Resumed: agents start work again."])
   log.get
 
-def stopAgent (control : System.FilePath) (agent : String) : IO Unit := touch (control / s!"stopped-{agent}")
-def startAgent (control : System.FilePath) (agent : String) : IO Unit := removeIfThere (control / s!"stopped-{agent}")
-def stopRun (control : System.FilePath) (run : Nat) : IO Unit := touch (control / s!"stop-run-{run}")
+def stopAgent (control : System.FilePath) (agent : String) : IO Unit := touch (Control.stoppedFile control agent)
+def startAgent (control : System.FilePath) (agent : String) : IO Unit := removeIfThere (Control.stoppedFile control agent)
+def stopRun (control : System.FilePath) (run : Nat) : IO Unit := touch (Control.stopRunFile control run)
 
 /-- Requests to stop runs that have ended, which nothing would read again. -/
 def tidyStops (control : System.FilePath) (ended : List Nat) : IO Unit := do
-  for run in ended do removeIfThere (control / s!"stop-run-{run}")
+  for run in ended do removeIfThere (Control.stopRunFile control run)
 
 end Guild.Ui

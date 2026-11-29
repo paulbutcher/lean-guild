@@ -62,6 +62,14 @@ def stateOwes {N} (unit kind : String) (s : State N) (name : String) (who : Who)
                                  description := s!"{label} ({name}): {s.step}{who.note role}" }
       else none
 
+/-- Each unit's holders as `stateOwes` last recorded them. -/
+def unitHolders (unit : Option String := none) : D (List (String × List String)) := do
+  let rows ← match unit with
+    | some u => q "SELECT unit, holders FROM units WHERE unit=?" [u]
+    | none => q "SELECT unit, holders FROM units ORDER BY unit"
+  return rows.toList.map fun r =>
+    (r.str "unit", ((Json.parse (r.str "holders")).toOption.bind fun j => (Json.fromJson? (α := List String) j).toOption).getD [])
+
 def obligation (i : Nat) : D (Option Row) := do return (← q "SELECT * FROM obligations WHERE id=?" [i])[0]?
 
 /-- A unit's page in the forge, as the human's browser reaches it. -/

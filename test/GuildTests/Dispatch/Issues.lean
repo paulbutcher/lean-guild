@@ -258,7 +258,33 @@ def cases : List (String × (T → Check)) := [
     t.evaluate coord 108
     same (← t.stateName s!"{coord}#107") "with the human"
     same (← t.stateName s!"{coord}#108") "with the human"
-    same (← t.owing) [("coordinator", "reply")] "the coordinator answers the human's question")]
+    same (← t.owing) [("coordinator", "reply")] "the coordinator answers the human's question"),
+  ("an adopted recommendation is blocked on its request, then the coordinator's to close", fun t => do
+    -- As inkproof-coordination#263: what waits on the human, their assignment and the unit's
+    -- holders agree at every step.
+    let agree (step : String) : Check := do
+      let held := (← t.state s!"{coord}#263").any (·.2.contains "human")
+      let waits := (← t.io waitingForHuman).contains s!"{coord}#263"
+      let assigned := (← t.itemOf coord 263).any (·.assignees.contains human)
+      same (waits, assigned) (held, held) s!"{step}: (waiting, assigned) against holding"
+    t.issue coord 263 "architecture" ["recommendation", "needs-human"]
+      (events := [← t.label "needs-human" true 100 "architecture"])
+    t.evaluate coord 263
+    same (← t.state s!"{coord}#263") (some ("with the human", ["human"]))
+    agree "filed"
+    t.issue core 96 "coordinator" ["request", "accepted"]
+    t.add coord 263 (← t.comment "coordinator" 50 s!"Adopted within the plan's remit.\n\n{line core 96}")
+    t.setLabels coord 263 ["recommendation"]
+    t.add coord 263 (← t.label "needs-human" false 50 "coordinator")
+    t.evaluate coord 263
+    same (← t.state s!"{coord}#263") (some ("blocked", ["unit:blockers"]))
+    agree "adopted"
+    t.close core 96
+    t.evaluate core 96
+    t.evaluate coord 263
+    same (← t.state s!"{coord}#263") (some ("adopted", ["coordinator"]))
+    agree "its request closed"
+    same (← t.owing (some s!"{coord}#263")) [("coordinator", "adopted")])]
 
 def check : IO Bool := runCases "dispatcher issues" cases
 

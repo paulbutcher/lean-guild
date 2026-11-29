@@ -138,6 +138,12 @@ def labelEvent (it : Item) (label : String) (added := true) : Option Entry :=
     | .label l a => l == label && a == added
     | _ => false).getLast?
 
+/-- When someone was last assigned (or unassigned), with who did it. -/
+def assignEvent (it : Item) (who : String) (added := true) : Option Entry :=
+  (it.events.filter fun e => match e.event with
+    | .assign a removed => a == who && removed != added
+    | _ => false).getLast?
+
 /-- The agent this item waits on, with the comment that says so. The latest `Waiting-on:` line
 from a trusted account decides, and the wait holds until the agent it names acts here. A name
 that isn't an agent's, or the writer's own, says nothing. -/

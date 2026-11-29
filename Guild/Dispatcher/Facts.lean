@@ -215,12 +215,17 @@ are told. -/
 def holdFact (it : Item) (blocked : Option Bool) : D (Hold × List (Role × List String) × List (Role × String)) := do
   let e ← read
   let nh := it.labelEvent "needs-human"
-  let hand := it.issue.assignees.contains e.human && !waitsOnHuman it.labels
+  -- The dispatcher assigns the human what they hold, so only someone else's assignment is a hold.
+  -- An assignment the timeline doesn't show, as at an issue's creation, is the dispatcher's if a
+  -- label it assigns for is on.
+  let hand := it.issue.assignees.contains e.human && match it.assignEvent e.human with
+    | some ev => ev.actor != e.me
+    | none => !waitsOnHuman it.labels
   let waiting := if it.isOpen then it.waitingOn e else none
   let bf ← blockerFact it blocked
   let humanAnswered := nh.any fun n => it.by_ e.human Item.isComment > Time.when n.time
   if (it.has "needs-human" && !humanAnswered) || hand then return (.human, [], [])
-  if it.has "upstream" && !it.isPull then return (.upstream, [], [])
+  if it.has "upstream" && !it.isPull then return (if it.has "blocking" then .blocking else .upstream, [], [])
   if let some (who, _) := waiting then return (.waiting, [(.waited, [who])], [])
   match bf with
   | .invalid w note =>
@@ -323,7 +328,8 @@ def issueFacts (it : Item) (b : Blocked) : D (Issue.Facts × Who) := do
     { isOpen := it.isOpen, kind, untriaged, counter := kind == .request && it.has "counter-proposal",
       hold, openPr, merged, rfr := e.hasCi it.repo && (← awaitsRelease it), released := !released.isEmpty,
       verified := kind == .request && it.has "verified", notVerified, overtaken,
-      unreported := !reviewers.isEmpty }
+      unreported := !reviewers.isEmpty,
+      adopted := kind == .recommendation && (blockedByLines e it).any (some ·.writer == e.coordinator?) }
   let who : Who :=
     { roles := [(.owner, it.owner.toList), (.requester, [authorOf e it]),
                 (.coordinator, [e.coordinator?.getD e.human]), (.reviewers, reviewers)] ++ heldBy,

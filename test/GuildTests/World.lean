@@ -17,6 +17,9 @@ something the protocol allows or nothing. The checks don't use the state functio
 - no agent is woken for an obligation that nothing the protocol lets it do would discharge, and
   none is asked to reply to a comment that asks nothing;
 - no head is re-run past the limit.
+- the human is assigned exactly the open items that wait on them.
+- once quiet, the ledger's copy of each open item's state, `Blocked-by:` lines and waits is what
+  evaluating it afresh gives.
 
 A failure prints the world's seed: `WORLD_SEED=<seed> WORLDS=1 lake test` runs it alone. -/
 
@@ -455,6 +458,28 @@ def simulate (s : Spec) (t : T) : IO Outcome := do
       for i in r.items do
         if i.isOpen && !(← covered t 20 s!"{r.name}#{i.number}") then
           problems := problems ++ [s!"the kit went quiet with {r.name}#{i.number} open, owed by no one and not the human's ({← t.stateName s!"{r.name}#{i.number}"})"]
+  -- The ledger's copies of each item's state and lines agree with a fresh evaluation of it.
+  let copies (r : String) (n : Nat) : IO String := do
+    let unit := s!"{r}#{n}"
+    let rows ← t.run (q "SELECT state || ' ' || holders AS x FROM units WHERE unit=?
+      UNION ALL SELECT 'on ' || on_repo || '#' || CAST(on_number AS TEXT) FROM blocked_by WHERE repo=? AND number=?
+      UNION ALL SELECT 'waits ' || on_unit FROM waits WHERE unit=?" [unit, r, n, unit])
+    return ", ".intercalate ((rows.toList.map (·.str "x")).mergeSort (· ≤ ·))
+  if quiet ≥ 3 then
+    for r in (← t.world.get).repos do
+      for i in r.items.filter (·.isOpen) do
+        let kept ← copies r.name i.number
+        t.evaluate r.name i.number
+        let fresh ← copies r.name i.number
+        if kept != fresh then
+          problems := problems ++ [s!"{r.name}#{i.number}'s ledger held [{kept}], but evaluated afresh it is [{fresh}]"]
+  -- The forge's copy of what waits on the human, their assignments, agrees with it.
+  let waiting ← t.run waitingForHuman
+  for r in (← t.world.get).repos do
+    for i in r.items do
+      let unit := s!"{r.name}#{i.number}"
+      if i.isOpen && i.assignees.contains human != waiting.contains unit then
+        problems := problems ++ [s!"{unit} is {if i.assignees.contains human then "" else "not "}assigned to the human, but {if waiting.contains unit then "waits" else "doesn't wait"} on them ({← t.stateName unit})"]
   for r in (← t.world.get).repos do
     for sha in (r.runs.toList.map (·.run.sha)).eraseDups do
       let n ← (as t.world human).reruns r.name sha |>.run

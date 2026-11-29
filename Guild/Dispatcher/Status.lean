@@ -50,23 +50,27 @@ def refreshCi (every := false) : D Unit := do
       log s!"couldn't tell whether CI runs on {repo}: {err}"
       ciMayRun repo
 
-def ciRunning : D Bool := withCaches fun c => do
-  return !(← c.ciMarked.get).isEmpty || !(← c.ciBusy.get).isEmpty
-
 /-- The repositories where CI may be running: marked by a webhook, or found busy. -/
 def ciRepos : D (List String) := withCaches fun c => do
   return (((← c.ciMarked.get).toList.map (·.1)) ++ (← c.ciBusy.get)).eraseDups.mergeSort (· ≤ ·)
+
+def ciRunning : D Bool := do return !(← ciRepos).isEmpty
 
 /-- What a clean stop waits for: runs not yet ended, and CI. -/
 def underWay : D (List String) := do
   let runs ← q "SELECT id, agent FROM runs WHERE ended IS NULL ORDER BY id"
   return runs.toList.map (fun r => s!"{r.str "agent"}'s run {r.nat "id"}") ++ (if ← ciRunning then ["CI"] else [])
 
-/-- The open items that wait on the human, as sorted `repo#n`, from the index the evaluations keep. -/
+/-- Draining with nothing under way: safe to stop. -/
+def drained : D Bool := do return (← draining) && (← underWay).isEmpty
+
+/-- What waits on the human, sorted: the units they hold, but for a repository no longer configured. -/
 def waitingForHuman : D (List String) := do
   let e ← read
-  return (← q "SELECT repo, number FROM human_waits ORDER BY repo, number").toList.filterMap fun r =>
-    if (e.owner? (r.str "repo")).isSome then some (itemUnit (r.str "repo") (r.nat "number")) else none
+  let repoOf (unit : String) : Option String :=
+    if unit.startsWith "release:" then some (unit.drop 8).toString
+    else match unit.splitOn "#" with | [r, _] => some r | _ => none
+  return (heldByHuman (← unitHolders)).filter fun u => (repoOf u).all fun r => (e.owner? r).isSome
 
 /-! ## The summary -/
 
@@ -105,7 +109,7 @@ def kitSummary : D String := do
   if ← draining then
     let left ← underWay
     return s!"Kit: draining, nothing starts until it is resumed; {wait}\n" ++
-      (if left.isEmpty then "  - drained: safe to stop" else "\n".intercalate (left.map (s!"  - finishing: {·}")))
+      (if ← drained then "  - drained: safe to stop" else "\n".intercalate (left.map (s!"  - finishing: {·}")))
   let runs ← q "SELECT id, agent, triggers, claimed, started FROM runs WHERE ended IS NULL ORDER BY id"
   let queued ← q "SELECT id, agent, created, not_before FROM triggers WHERE run_id IS NULL"
   let mut cappedAgents : List String := []
@@ -229,7 +233,7 @@ def status : D Json := do
   return Json.mkObj [
     ("paused", toJson (← paused)), ("draining", toJson drain),
     ("under_way", match left with | some l => toJson l | none => .null),
-    ("drained", toJson (drain && left.any (·.isEmpty))),
+    ("drained", toJson (← drained)),
     ("reconciled", match reconciled.bind parseFloat? with | some t => toJson (Time.iso t) | none => .null),
     ("stopped", toJson (← e.agents.filterMapM fun a => do return if ← stopped a.name then some a.name else none)),
     ("waiting_on_you", toJson (← waitingForHuman)),

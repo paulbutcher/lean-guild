@@ -127,6 +127,7 @@ inductive Event where
   | scheduleMerge
   | cancelScheduledMerge
   | reviewRequest (reviewer : String) (removed : Bool)
+  | assign (assignee : String) (removed : Bool)
   | merged
   /-- Kept by its forge name, for anything the kit doesn't read. -/
   | other (kind : String)

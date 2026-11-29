@@ -43,6 +43,9 @@ structure Facts where
   overtaken : Bool := false
   /-- A milestone issue with a review requested and not reported since. -/
   unreported : Bool := false
+  /-- A recommendation the coordinator adopted: a `Blocked-by:` line of its names the request it
+  filed. -/
+  adopted : Bool := false
   deriving DecidableEq, Repr, Inhabited
 
 /-- Facts that only one kind reads are left at their default for the others, and `not-verified`
@@ -51,13 +54,14 @@ def Facts.valid (f : Facts) : Bool :=
   (f.kind == .request || !(f.counter || f.verified || f.notVerified)) &&
   (f.kind == .releaseDecision || !f.overtaken) &&
   (f.kind == .milestone || !f.unreported) &&
+  (f.kind == .recommendation || !f.adopted) &&
   (f.released || !f.notVerified)
 
 inductive Name
   | inReview | closedUnreleased | closed | overtaken | withHuman
   | upstream | waiting | invalid | blocked | blockedWithoutReason
   | reviewed | untriaged | counterProposed | verified | inProgress | ready | released | merged
-  | toDo
+  | toDo | adopted
   deriving DecidableEq, Repr, Inhabited
 
 instance : HoldNames Name :=
@@ -70,7 +74,7 @@ def Name.label : Name → String
   | .blockedWithoutReason => "blocked without a reason" | .reviewed => "reviewed"
   | .untriaged => "untriaged" | .counterProposed => "counter-proposed" | .verified => "verified"
   | .inProgress => "in progress" | .ready => "ready" | .released => "released"
-  | .merged => "merged" | .toDo => "to do"
+  | .merged => "merged" | .toDo => "to do" | .adopted => "adopted"
 
 abbrev State := Guild.State Name
 
@@ -97,6 +101,12 @@ def state (f : Facts) : State :=
         step := "a release overtook it: close it if that release covers it, or update it for \
           what's left" }
     else { name := .withHuman, holders := [.human], step := "release it" }
+  else if f.kind == .recommendation && f.adopted then
+    -- Blocked while the request it filed is open; then the coordinator, who adopted it, closes it.
+    match (f.hold.state : Option State) with
+    | some s => s
+    | none => { name := .adopted, holders := [.coordinator],
+                step := "the work you adopted it for is done: close it, saying so" }
   else if f.kind == .recommendation || f.kind == .kitDecision then
     { name := .withHuman, holders := [.human], step := "decide, and close it" }
   else match (f.hold.state : Option State) with

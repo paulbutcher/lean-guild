@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import Guild.Dispatcher.Env
+public import Guild.Control
 
 /-! The run ledger. Its schema is the reference's, so either kit reads the other's ledger: tables
 and columns may be added, never renamed or moved. -/
@@ -143,11 +144,11 @@ def mayPush (agent : String) : D Bool := do
 def busy (agent : String) : D Bool := do
   return (← mayPush agent) || !(← q "SELECT 1 FROM triggers WHERE agent=? AND run_id IS NULL" [agent]).isEmpty
 
-def paused : D Bool := do return ← ((← read).control / "paused").pathExists
-def draining : D Bool := do return ← ((← read).control / "draining").pathExists
+def paused : D Bool := do Control.paused (← read).control
+def draining : D Bool := do Control.draining (← read).control
 
 /-- An agent the human has stopped: no run of its starts until they start it again. -/
-def stopped (agent : String) : D Bool := do return ← ((← read).control / s!"stopped-{agent}").pathExists
+def stopped (agent : String) : D Bool := do Control.stopped (← read).control agent
 
 /-- A unit's name: `repo#n` for an item. -/
 def itemUnit (repo : String) (n : Nat) : String := s!"{repo}#{n}"

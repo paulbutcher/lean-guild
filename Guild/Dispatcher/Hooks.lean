@@ -122,7 +122,7 @@ def handle (event : String) (payload : Json) : D Unit := do
   if event == "issues" || (event == "pull_request" && action == "label_updated") then
     if let some k := n then
       let labels := labelsOf item
-      let (added, removed) ← labelsChanged repo k labels
+      let (added, _) ← labelsChanged repo k labels
       if trusted then
         let mut labels := labels
         let mut added := added
@@ -130,8 +130,6 @@ def handle (event : String) (payload : Json) : D Unit := do
           if ← refuseNeedsHuman repo k ((str? item ["body"]).getD "") sender then
             added := added.erase "needs-human"
             labels := labels.erase "needs-human"
-        if (added ++ removed).any (["needs-human", "blocking", "upstream"].contains ·) && str? item ["state"] == some "open" then
-          setAssigned repo k (names (path? item ["assignees"]) "login") (waitsOnHuman labels)
         if added.contains "blocking" && labels.contains "upstream" then
           notify s!"blocking:{repo}#{k}" "blocking" repo k
             "this upstream issue is marked `blocking`: an agent can't continue until it's resolved upstream. Close it or comment on it once a fix is available."

@@ -267,6 +267,9 @@ def RawEntry.toEntry (r : RawEntry) : Entry :=
     | "review_request" => match r.assignee with
       | some a => .reviewRequest a.login (r.removed_assignee.getD false)
       | none => .other "review_request"
+    | "assignees" => match r.assignee with
+      | some a => .assign a.login (r.removed_assignee.getD false)
+      | none => .other "assignees"
     | "merge_pull" => .merged
     | t => .other t
   { time := r.created_at, actor := login r.user, event }

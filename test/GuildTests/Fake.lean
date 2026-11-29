@@ -292,6 +292,8 @@ def as (ref : IO.Ref World) (who : String) : Forge where
     let r ← repoOf repo
     let i ← itemOf r n
     let time ← tick
+    let i := (as.filter (!i.assignees.contains ·)).foldl (fun i a => note i who time (.assign a false)) i
+    let i := (i.assignees.filter (!as.contains ·)).foldl (fun i a => note i who time (.assign a true)) i
     setRepo (setItem r { i with assignees := as, updatedAt := time })
   close repo n := run ref do
     let r ← repoOf repo

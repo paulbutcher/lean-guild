@@ -44,14 +44,6 @@ def queue (o : Owed) (seed := false) : D Unit := do
   if o.quiet && (← busy o.agent) then return
   discard <| addTrigger o.agent o.key o.description (once := true) (notBefore := o.notBefore)
 
-/-- Keep the index of what waits on the human in step with an item as last read. -/
-def noteWaiting (repo : String) (n : Nat) (waits : Bool) : D Unit :=
-  if waits then exec "INSERT OR IGNORE INTO human_waits (repo, number) VALUES (?,?)" [repo, n]
-  else exec "DELETE FROM human_waits WHERE repo=? AND number=?" [repo, n]
-
-def waitsOnYou (e : Env) (it : Item) : Bool :=
-  it.isOpen && (it.issue.assignees.contains e.human || (it.isPull && it.pull.requestedReviewers.contains e.human))
-
 /-- Record the units a unit waits on, for the loops a Blocked-by: line may close. -/
 def setWaits (unit : String) (on : List String) : D Unit := do
   (← db).atomically fun q => do
@@ -162,18 +154,18 @@ def owedOn (it : Item) : D ItemOwes := do
   recheck it.at_ who.recheck
   return { owes := owes ++ asked, owed := b.owed ++ (← notices it), blocked := b.blocked, found := b.found }
 
-/-- What one item owes now: its obligations, and its notices queued; its `blocked` label and the
-index of what it waits on kept. With `fresh` it is read afresh, as for a webhook or a claim. The
+/-- What one item owes now: its obligations, and its notices queued; its `blocked` label kept, and
+the human assigned exactly while they hold it. With `fresh` it is read afresh, as for a webhook or a claim. The
 item, if it exists. -/
 def evaluateOne (repo : String) (n : Nat) (seed := false) (fresh := true) : D (Option Item) := do
-  let e ← read
   let some it ← readItem repo n fresh | do
-    noteWaiting repo n false
+    exec "DELETE FROM units WHERE unit=?" [itemUnit repo n]
     sync (itemUnit repo n) []
     setWaits (itemUnit repo n) []
     return none
-  noteWaiting repo n (waitsOnYou e it)
   let o ← owedOn it
+  if it.isOpen then
+    setAssigned repo n it.issue.assignees (heldByHuman (← unitHolders (some it.at_)) != [])
   -- Only an open item waits: a closed one's lines block nothing.
   let nowOn := if it.isOpen then o.found.map (·.1) else []
   let wasOn ← (← db).atomically fun q => do
@@ -305,9 +297,13 @@ def evaluateRepo (repo : String) (items := false) (seed := false) : D Unit := do
   for i in open_ do
     try discard <| evaluateOne repo i.number seed (fresh := false)
     catch err => log s!"evaluating {repo}#{i.number} failed: {err}"
-  -- Only an open item waits on the human: one that closed with no webhook to say so leaves the index.
-  for r in ← q "SELECT number FROM human_waits WHERE repo=?" [repo] do
-    unless open_.any (·.number == r.nat "number") do noteWaiting repo (r.nat "number") false
+  -- An item someone still holds that closed with no webhook to say so: evaluated, it is found closed.
+  for (u, hs) in ← unitHolders do
+    if hs.isEmpty then continue
+    let some k := (u.dropPrefix s!"{repo}#").toString.toNat? | continue
+    unless open_.any (·.number == k) do
+      try discard <| evaluateOne repo k seed
+      catch err => log s!"evaluating {repo}#{k} failed: {err}"
 
 /-- Every repository's release and open items, issues closed lately (a rejected request),
 upstream issues' `blocking`, the human's assignments, the milestones and the kit: what a missed
@@ -330,9 +326,6 @@ def sweep (seed := false) : D Bool := do
       let upstream ← fg (e.forge.issues repo { which := .open, kinds := .issues, labels := ["upstream"] })
       listed repo upstream
       for i in upstream do keepBlocking repo i.number
-      -- What waits on the human but isn't assigned to them: from before assignment, or a missed webhook.
-      for i in ← openItems repo do
-        if waitsOnHuman i.labels then setAssigned repo i.number i.assignees true
     catch err =>
       ok := false
       log s!"sweeping {repo} failed: {err}"
