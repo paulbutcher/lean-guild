@@ -147,7 +147,7 @@ as base POST /repos/testorg/testbed-base/contents "$(jq -nc --arg c "$(printf 'A
 pr="$(as base POST /repos/testorg/testbed-base/pulls '{"head": "agent/base/change", "base": "main", "title": "A change", "body": "(no reply needed)"}' | jq -r .number)"
 until_true 60 sh -c "'$root/test/stages/in-kit.sh' docker compose run --rm -T --no-deps --entrypoint curl tools -sS -o /dev/null -w '%{http_code}' -X POST \
   -H 'Authorization: token $(tr -d '[:space:]' < "$state/secrets/base/token")' -H 'Content-Type: application/json' \
-  -d '{\"Do\":\"squash\",\"merge_when_checks_succeed\":true,\"delete_branch_after_merge\":true}' \
+  -d '{\"Do\":\"fast-forward-only\",\"merge_when_checks_succeed\":true,\"delete_branch_after_merge\":true}' \
   http://forgejo:3000/api/v1/repos/testorg/testbed-base/pulls/$pr/merge </dev/null | grep -q '^20'"
 [ "$(scheduled_by testbed-base "$pr")" = base ] && pass "base scheduled the merge of testbed-base#$pr" \
   || fail "base couldn't schedule the merge of testbed-base#$pr"

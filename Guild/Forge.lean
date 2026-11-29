@@ -312,7 +312,8 @@ structure Forge where
   createPull : Repo → NewPull → M Nat
   requestReviewers : Repo → Nat → List String → M Unit
   review : Repo → Nat → Verdict → (body commit : String) → M Unit
-  /-- A squash merge that deletes its branch, or with `schedule`, one when checks succeed. -/
+  /-- A fast-forward merge that deletes its branch, or with `schedule`, one when checks succeed: main's
+  head becomes the commit CI passed, so it needs no second run. -/
   merge : Repo → Nat → (schedule : Bool) → M MergeResult
   cancelMerge : Repo → Nat → M Unit
   /-- Who may merge into a protected `main`: only the accounts named, or with `none`, whoever its

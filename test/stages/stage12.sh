@@ -10,7 +10,9 @@
 #     in Safari, WebKit and Chrome, drawing on the GPU;
 #   - npm's cache is kept between jobs: a second run fetches nothing from the registry, two
 #     installs at once leave the cache whole, and with the registry unreachable a third run
-#     still installs from the cache.
+#     still installs from the cache;
+#   - a merge fast-forwards main to the pull request's head, and its push skips the build that
+#     head already passed, while main's head still reads as passed.
 # Removed at the end unless KEEP=1. Run it in the dev container, never against the host's engine.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -147,6 +149,27 @@ again third
 [ "$(run_of | jq -r .status)" = success ] && installed && pass "with the registry unreachable, npm ci succeeds from the cache" \
   || fail "the third run, with the registry unreachable: $(run_of | jq -c '{status}') $(log_of build | grep -i 'npm' | tail -5)"
 dc restart ci-proxy >/dev/null
+
+echo "== A merge fast-forwards main, and CI runs once"
+post contents/notes/fast-forward.md "$(jq -nc --arg c "$(echo fast | base64 -w0)" \
+  '{content: $c, message: "A fast-forward", branch: "main", new_branch: "fast-forward"}')" >/dev/null
+tip="$(get branches/fast-forward | jq -r .commit.id)"
+n="$(post pulls '{"head": "fast-forward", "base": "main", "title": "A fast-forward"}' | jq -r .number)"
+run_by() { get "actions/runs?head_sha=$tip" | jq -c --arg e "$1" '[.workflow_runs[]? | select(.event == $e)][0] // empty'; }
+settled() { case "$(run_by "$1" | jq -r .status)" in success|failure|cancelled) return 0 ;; *) return 1 ;; esac; }
+until_true 1800 settled pull_request || true
+[ "$(run_by pull_request | jq -r .status)" = success ] && pass "CI passes on the pull request's head" \
+  || fail "the pull request's run: $(run_by pull_request | jq -c '{status}')"
+post "pulls/$n/merge" '{"Do": "fast-forward-only", "force_merge": true, "delete_branch_after_merge": true}' >/dev/null || true
+[ "$(get branches/main | jq -r .commit.id)" = "$tip" ] && pass "merging made main's head the pull request's head" \
+  || fail "main's head is $(get branches/main | jq -r .commit.id), not the pull request's head $tip"
+until_true 600 settled push || true
+pushed="$(get "actions/runs/$(run_by push | jq -r .id)/jobs" | jq -c '[(if type == "array" then . else .jobs end)[] | {name, status}]')"
+jq -e 'any(.name == "tested" and .status == "success") and any(.name == "build" and .status == "skipped")' <<<"$pushed" >/dev/null \
+  && pass "its push to main skipped the build, which had passed as the pull request's head" || fail "the push's jobs: $pushed"
+status="$(get "commits/$tip/status" | jq -r .state)"
+[ "$status" = success ] && pass "and main's head reads as passed, as the gatekeeper and dispatcher need" \
+  || fail "main's head's status: $status ($(get "commits/$tip/status" | jq -c '[.statuses[] | {context, status}]'))"
 
 echo
 [ "$fails" = 0 ] && echo "Stage 12: all checks passed." || { echo "Stage 12: $fails check(s) failed."; exit 1; }

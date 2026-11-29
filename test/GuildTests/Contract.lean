@@ -230,6 +230,23 @@ def compared (e : Env) : T Unit := do
   ensure ((← lift (e.admin.compare e.repo tag head)) == since) "main's head by its sha compares otherwise"
   ensure ((← lift (e.admin.compare e.repo s!"none-{e.suffix}" "main")).isNone) "an unknown ref compares"
 
+def fastForwards (e : Env) : T Unit := do
+  let (a, shaA) ← openPull e "first"
+  let (b, shaB) ← openPull e "second"
+  for (n, sha) in [(a, shaA), (b, shaB)] do
+    lift (e.setStatus sha .success)
+    lift (e.reviewer.review e.repo n .approve "fine" sha)
+  let r ← mergeNow e a
+  ensure (r == .merged) s!"merging the first gave {repr r}"
+  let main ← lift (e.admin.branch e.repo "main")
+  ensure (main.map (·.sha) == some shaA) s!"main is {repr main}, not the first's head {shaA}"
+  let merge := (← lift (e.admin.pull e.repo a)).bind (·.mergeSha)
+  ensure (merge == some shaA) s!"the first's merge commit is {merge}, not its head"
+  let lacks ← lift (e.admin.compare e.repo shaB "main")
+  ensure (lacks.any (·.map (·.sha) == [shaA])) s!"main has, beyond the second's head: {repr lacks}"
+  let r ← mergeNow e b
+  ensure (r != .merged) "the second merged, though its head lacks main's newest commit"
+
 def assignments (e : Env) : T Unit := do
   let n ← lift (e.owner.createIssue e.repo { title := s!"assigned-{e.suffix}" })
   let who := e.reviewer.account
@@ -254,7 +271,8 @@ def checks : List (String × (Env → T Unit)) :=
    ("only the listed mergers merge, until the list is lifted", narrowedMergers),
    ("re-runs are counted from the forge", reruns),
    ("a merge names its commit, and a comparison what each commit since a tag changed", compared),
-   ("the timeline says who assigned and unassigned whom", assignments)]
+   ("the timeline says who assigned and unassigned whom", assignments),
+   ("a merge fast-forwards main to the head, and refuses a head behind main", fastForwards)]
 
 /-- Runs every check against a forge with a `main` branch, printing each result. -/
 def run (name : String) (e : Env) : IO Bool := do

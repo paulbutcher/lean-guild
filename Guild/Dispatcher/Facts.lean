@@ -402,11 +402,13 @@ def pullFacts (it : Item) (b : Blocked) : D (Pull.Facts × Who) := do
     (if ci == .running && !late then [max ciAt pushed + tm.ciLate] else []) ++
     (if it.pull.mergeable.isNone && !checkLate then [checkFrom + tm.noCi] else []) ++
     (match ready with | some r => if scheduled then [r + tm.stuck] else [] | none => [])
+  let behind ← if it.isOpen && it.pull.baseRef == "main" then it.behind else pure false
   let (hold, heldBy, holdNotes) ← holdFact it b.blocked
   let ciNote ← if it.isOpen && ci == .failure then rerunNote it.repo it.head else pure ""
   let f : Pull.Facts :=
     { isOpen := it.isOpen, hold, wip := wip it.pull.title, ci, ciLate := late,
-      mergeable := match it.pull.mergeable with | some true => .yes | some false => .no | none => .unknown,
+      mergeable := if behind then .no else
+        match it.pull.mergeable with | some true => .yes | some false => .no | none => .unknown,
       checkLate, changes, conformance,
       pendingCoordinator := waiting.any (some · == e.coordinator?),
       pendingAgent := waiting.any fun w => e.isAgent w && some w != e.coordinator?,

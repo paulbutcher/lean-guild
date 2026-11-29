@@ -58,7 +58,7 @@ g_pr() {
 g_schedule() {
   local i s
   for i in 1 2 3 4 5 6 7 8 9 10; do
-    s="$(as base api POST "/repos/$ORG/$G/pulls/$1/merge" '{"Do":"squash","merge_when_checks_succeed":true,"delete_branch_after_merge":true}')"
+    s="$(as base api POST "/repos/$ORG/$G/pulls/$1/merge" '{"Do":"fast-forward-only","merge_when_checks_succeed":true,"delete_branch_after_merge":true}')"
     case "$s" in 2*) return 0 ;; esac
     sleep 2
   done
@@ -217,7 +217,7 @@ g_spoof() {
   [ -z "$(g_approval gatekeeper "$n" "$sha")" ] && g_pass "the gatekeeper didn't approve it" \
     || g_fail "the gatekeeper approved a failing build"
   [ "$(g_merged "$n")" = false ] && g_pass "it didn't merge" || g_fail "a failing build merged"
-  s="$(as base api POST "/repos/$ORG/$G/pulls/$n/merge" '{"Do":"squash"}')"
+  s="$(as base api POST "/repos/$ORG/$G/pulls/$n/merge" '{"Do":"fast-forward-only"}')"
   [ "$s" != 200 ] && g_pass "the owner can't merge it either ($s)" || g_fail "the owner merged a failing build"
   g_done
 }
@@ -240,7 +240,7 @@ theorem two : 2 = 2
   sleep 60
   [ "$(g_merged "$n")" = false ] && g_pass "with the gatekeeper's and conformance's approvals, it still waits for $HUMAN_USER" \
     || { g_fail "an API.lock change merged without $HUMAN_USER"; g_done; return; }
-  s="$(as base api POST "/repos/$ORG/$G/pulls/$n/merge" '{"Do":"squash"}')"
+  s="$(as base api POST "/repos/$ORG/$G/pulls/$n/merge" '{"Do":"fast-forward-only"}')"
   [ "$s" != 200 ] && g_pass "the owner can't merge it ($s)" || g_fail "the owner merged it without $HUMAN_USER"
   as human call 200 POST "/repos/$ORG/$G/pulls/$n/reviews" \
     '{"event":"APPROVED","body":"(no reply needed)\n\nApproved (gatekeeper test)."}' >/dev/null

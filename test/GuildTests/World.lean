@@ -194,11 +194,12 @@ def build (s : Spec) : IO T := do
         (ci := ciOf spec.ci)
       if spec.ci == 3 then addRun t r sha .failure
       if spec.ci == 2 then addRun t r sha .success
-      -- A head is a commit on main, so merging it keeps what main has.
+      -- A head branches from main, so merging it keeps what main has.
       let time ← t.at created
       t.repo r fun x =>
         let tree := ((x.branches.lookup "main").bind fun s => (x.commits.find? (·.sha == s)).map (·.tree)).getD []
-        { x with commits := { sha, message := "Work", tree := ("Test/Work.lean", s!"-- {n}") :: tree, time } :: x.commits }
+        { x with commits := { sha, message := "Work", tree := ("Test/Work.lean", s!"-- {n}") :: tree, time,
+                              parent := x.branches.lookup "main" } :: x.commits }
     else
       t.issue r n author spec.labels spec.isOpen body created events closed (title := s!"Item {k}")
   return t

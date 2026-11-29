@@ -188,21 +188,28 @@ def allowed (r : RepoState) (i : Item) (p : PullPart) : Bool :=
       sha == p.headSha && s.context == ctx && s.state == .success
     decide (prot.approvals ≤ approvals) && prot.contexts.all passed
 
+/-- Whether a merge fast-forwards the base to the head: the head descends from the base's head. A
+head a test made without its commits is taken to. -/
+def fastForwards (r : RepoState) (p : PullPart) : Bool :=
+  match ancestry r p.headSha, branchSha r p.base with
+  | some cs, some b => cs.any (·.sha == b)
+  | _, _ => true
+
+/-- A fast-forward: the base becomes the head, which runs CI again as a push. -/
 def doMerge (r : RepoState) (i : Item) (p : PullPart) (actor time : String) : W RepoState := do
-  let sha := hex (← fresh)
-  let c := { sha, message := i.title, tree := tree r p.headSha, time, parent := branchSha r p.base }
   let i := note { i with isOpen := false, closedAt := some time,
-                         pull := some { p with merged := true, mergedAt := some time, mergeSha := some sha, scheduled := false } } actor time .merged
-  let r := { r with commits := c :: r.commits,
-                    branches := (p.base, sha) :: ((r.branches.filter (·.1 != p.base)).filter (·.1 != p.head)) }
-  startRuns (setItem r i) c time
+                         pull := some { p with merged := true, mergedAt := some time, mergeSha := some p.headSha, scheduled := false } } actor time .merged
+  let r := setItem { r with branches := (p.base, p.headSha) :: ((r.branches.filter (·.1 != p.base)).filter (·.1 != p.head)) } i
+  match r.commits.find? (·.sha == p.headSha) with
+  | some c => startRuns r c time
+  | none => return r
 
 /-- Forgejo acts on a scheduled merge only when a review or a status arrives after it. -/
 def fireScheduled (r : RepoState) (sha time : String) : W RepoState := do
   let mut r := r
   for i in r.items do
     if let some p := i.pull then
-      if p.scheduled && p.headSha == sha && i.isOpen && allowed r i p then
+      if p.scheduled && p.headSha == sha && i.isOpen && allowed r i p && fastForwards r p then
         r ← doMerge r i p i.author time
   return r
 
@@ -362,6 +369,7 @@ def as (ref : IO.Ref World) (who : String) : Forge where
     if r.protection.any (·.mergers.any (!·.contains who)) then
       return .refused "you are not allowed to merge this pull request"
     if allowed r i p then
+      unless fastForwards r p do return .refused "the head is behind its base: it can't be fast-forwarded"
       setRepo (← doMerge r i p who time)
       return .merged
     return .refused "Not all required status checks successful, or not enough approvals"

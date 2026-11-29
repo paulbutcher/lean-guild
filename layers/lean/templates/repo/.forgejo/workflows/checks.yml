@@ -14,7 +14,36 @@ defaults:
     shell: bash   # bash with -eo pipefail
 
 jobs:
+  # Merging fast-forwards main to the head CI passed, so its push isn't built again. Any other
+  # push to main, such as a squash merge or a library's seed, is.
+  tested:
+    runs-on: docker
+    container:
+      image: {{CI_IMAGE}}
+    env:
+      TOKEN: ${{ secrets.DEPS_READ_TOKEN }}
+    outputs:
+      passed: ${{ steps.passed.outputs.passed }}
+    steps:
+      - name: Passed as a pull request's head
+        id: passed
+        run: |
+          passed=false
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            # Each pull request job's newest status: passed, or skipped by its condition.
+            if curl -fsS -u "ci-reader:$TOKEN" \
+                "$FORGE_URL/api/v1/repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/statuses?limit=50" |
+              jq -e '[group_by(.context)[] | max_by(.id) | select(.context | endswith("(pull_request)"))]
+                | length > 0 and all(.status == "success" or .status == "skipped")' >/dev/null; then
+              passed=true
+            fi
+          fi
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
+          echo "Already passed as a pull request's head: $passed"
+
   build:
+    needs: tested
+    if: needs.tested.outputs.passed != 'true'
     runs-on: docker
     container:
       image: {{CI_IMAGE}}

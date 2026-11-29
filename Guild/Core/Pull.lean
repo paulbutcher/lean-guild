@@ -107,7 +107,8 @@ def state (f : Facts) : State :=
         step := "finish it and take WIP off its title, or close it" }
     else if f.mergeable == .no then
       { name := .conflicting, holders := [.author],
-        step := "it conflicts with main: merge main into it and resolve them" }
+        step := "it can't merge as it stands, conflicting with main or lacking its newest \
+          commits: merge main into it, resolve any conflicts, and push" }
     else if f.ci == .failure then
       { name := .ciFailing, holders := [.author], step := "fix CI on its head" }
     else if f.ci == .none && f.ciLate then

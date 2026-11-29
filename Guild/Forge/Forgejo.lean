@@ -538,7 +538,7 @@ def connect (c : Conn) : Forge where
     let body := Json.mkObj [("event", verdictName v), ("body", text), ("commit_id", commit)]
     discard <| write c .post (repoPath c repo ++ s!"/pulls/{n}/reviews") body [200]
   merge repo n schedule := do
-    let body := Json.mkObj ([("Do", toJson "squash"), ("delete_branch_after_merge", toJson true)] ++
+    let body := Json.mkObj ([("Do", toJson "fast-forward-only"), ("delete_branch_after_merge", toJson true)] ++
       (if schedule then [("merge_when_checks_succeed", toJson true)] else []))
     let (status, text) ← send c .post (repoPath c repo ++ s!"/pulls/{n}/merge") [] (some body)
     -- Forgejo answers 201 when it schedules, and 405 while it is still checking mergeability.

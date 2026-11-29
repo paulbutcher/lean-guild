@@ -258,6 +258,13 @@ def mainOf (repo : String) : D (Option Branch) := do
   cached s!"main:{repo}" 20 (fun | .branch b => some b | _ => none) .branch
     (do fg ((← forge).branch repo "main"))
 
+/-- Whether main has commits a pull request's head lacks: a merge only fast-forwards main, so it can't
+merge until main is merged into it. -/
+def Item.behind (it : Item) : D Bool := do
+  let some main ← mainOf it.repo | return false
+  cached s!"behind:{it.repo}:{it.head}:{main.sha}" 3600 (fun | .flag b => some b | _ => none) .flag do
+    return ((← fg ((← forge).compare it.repo it.head main.sha)).map (!·.isEmpty)).getD false
+
 /-- The newest published release. -/
 def latestRelease (repo : String) : D (Option Release) := do
   cached s!"release:{repo}" 20 (fun | .release r => some r | _ => none) .release

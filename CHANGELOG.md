@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.14.0
+
+- A merge fast-forwards `main` to the pull request's head, and CI skips the build on a push whose head already passed as a pull request's; existing repositories take the new settings and workflow through `scripts/setup-repo.sh`.
+- A pull request whose head lacks `main`'s newest commits is conflicting, and its author is told to merge `main` into it.
+- What waits on the human, and who an issue is assigned to, follow from the units the human holds, so the kit page, the assignments and the dispatcher always agree.
+- A recommendation the coordinator adopted is `adopted` until it closes, and an upstream issue an item waits on is `blocking`, held by the human.
+
 ## v0.13.0
 
 - Changelog lines alone on `main` since the last tag ask for no release.

@@ -9,7 +9,7 @@
 #
 # Settings it applies:
 #   - the labels the protocol uses;
-#   - squash merges only, branches deleted after merging, Actions on;
+#   - fast-forward merges, or squash, branches deleted after merging, Actions on;
 #   - main's branch protection: no pushes, one approval from the level's approvals list,
 #     blocked by official review requests and rejected reviews, stale approvals
 #     dismissed, `checks*` required where there is CI;
@@ -35,12 +35,12 @@ ensure_repo_settings() {
   local repo="$1" want have
   want='{"has_actions": true, "has_wiki": false, "has_projects": false, "has_packages": false,
          "allow_squash_merge": true, "allow_merge_commits": false, "allow_rebase": false,
-         "allow_rebase_explicit": false, "allow_fast_forward_only_merge": false,
-         "default_merge_style": "squash", "default_delete_branch_after_merge": true}'
+         "allow_rebase_explicit": false, "allow_fast_forward_only_merge": true,
+         "default_merge_style": "fast-forward-only", "default_delete_branch_after_merge": true}'
   have="$(call 200 GET "/repos/$ORG/$repo" | jq -c --argjson w "$want" '. as $r | $w | with_entries(.value = $r[.key])')"
   if [ "$(jq -cS . <<<"$have")" != "$(jq -cS . <<<"$want")" ]; then
     call 200 PATCH "/repos/$ORG/$repo" "$want" >/dev/null
-    changed "$repo: squash merges only, branches deleted after merging, Actions on"
+    changed "$repo: fast-forward merges, or squash, branches deleted after merging, Actions on"
   fi
 }
 

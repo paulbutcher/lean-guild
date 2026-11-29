@@ -58,7 +58,8 @@
   # on the host, made for one job and then thrown away. Skipped where no runner serves the
   # deployment (its MACOS_RUNNER setting).
   macos:
-    if: vars.MACOS_RUNNER == 'on'
+    needs: tested
+    if: vars.MACOS_RUNNER == 'on' && needs.tested.outputs.passed != 'true'
     runs-on: macos
     env:
       TOKEN: ${{ secrets.DEPS_READ_TOKEN }}
