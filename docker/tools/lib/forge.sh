@@ -44,6 +44,25 @@ call() {
   esac
 }
 
+# pages PATH: every item of a paged list, one per line. A failed request or a reply that isn't a
+# list fails it, naming the request. Forgejo ignores `page` on some lists and serves the same page
+# again; that ends the list rather than looping on it.
+pages() {
+  local path="$1" sep="?" page=1 n
+  case "$path" in *\?*) sep="&" ;; esac
+  : > "$RESP.last"
+  while :; do
+    call 200 GET "$path${sep}limit=50&page=$page" > "$RESP.page" || return 1
+    n="$(jq 'if type == "array" then length else error("not a list") end' "$RESP.page")" \
+      || { log "kit: GET $path${sep}limit=50&page=$page didn't return a list"; return 1; }
+    cmp -s "$RESP.page" "$RESP.last" && break
+    jq -c '.[]' "$RESP.page"
+    [ "$n" -lt 50 ] && break
+    mv "$RESP.page" "$RESP.last"
+    page=$((page + 1))
+  done
+}
+
 random_hex() { openssl rand -hex "$1"; }
 
 # Git against Forgejo as the account whose token is $TOKEN.

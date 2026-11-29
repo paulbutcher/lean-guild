@@ -4,10 +4,12 @@
 
 # Stage 9's acceptance, in the plain test project:
 #   - the reference's stage 8: scripts/backup.sh makes a backup readable by its owner only, and
-#     three with BACKUP_KEEP=2 leave the newest two; scripts/restore-test.sh restores the newest
-#     into a throwaway Forgejo and finds it matches what Forgejo held;
-#   - the kit page shows the last backup; a failed backup and a day without one are notices, and
-#     the tab's title counts the unseen notices;
+#     three with BACKUP_KEEP=2, made while comments are posted throughout, leave the newest two;
+#     scripts/restore-test.sh restores the newest into a throwaway Forgejo and finds it matches
+#     what Forgejo held;
+#   - the kit page shows the last backup; a failed backup, saying why, and a day without one are
+#     notices, and the tab's title counts the unseen notices;
+#   - the kit's paging ends on a failed request, and on a page served again;
 #   - scripts/restore.sh puts the kit back as it was at the backup: Forgejo, the ledger and the
 #     run archive, keeping a raw copy of what it replaced, and the kit answers again;
 #   - scripts/new-library.sh seeds an empty library that passes CI, and leaves it alone after;
@@ -47,7 +49,9 @@ dc() { "$root/test/stages/in-kit.sh" docker compose "$@"; }
 dc --profile tools down -v --remove-orphans >/dev/null 2>&1 || true
 docker compose -p "$p-restore-test" -f docker/restore-test/compose.yaml down -v >/dev/null 2>&1 || true
 rm -rf "${dir:?}/state"
+writing=""
 remove() {
+  [ -z "$writing" ] || kill "$writing" 2>/dev/null || true
   [ "${KEEP:-}" = 1 ] && { echo "INFO: kept $name"; return; }
   dc --profile tools down -v --remove-orphans >/dev/null 2>&1 || true
 }
@@ -121,11 +125,43 @@ out="$(scripts/release.sh testbed-base 2>&1 || true)"
 grep -qE '"version"|^Not released:' <<<"$out" && pass "release asks the gatekeeper: $(head -1 <<<"$out")" \
   || fail "release.sh: $out"
 
+echo "== Paging"
+# The kit's pages, against a forge whose third request fails, and one that serves the same full
+# page whichever is asked for. Neither ends unless pages ends it.
+paging() {
+  timeout 60 docker run --rm --network none -e FORGE_ORG=testorg -e MODE="$1" -v "$state/config:/etc/kit:ro" \
+    --entrypoint bash "$p-tools:1" -c '
+      set -uo pipefail
+      . /usr/local/lib/kit/forge.sh
+      api() {
+        echo >> /tmp/requests
+        local k
+        k="$(wc -l < /tmp/requests)"
+        if [ "$MODE" = fail ] && [ "$k" = 3 ]; then : > "$RESP"; echo 000; return; fi
+        [ "$MODE" = same ] && k=1
+        jq -nc --argjson k "$k" "[range(50) | . + 50 * \$k]" > "$RESP"
+        echo 200
+      }
+      pages /things > /tmp/items 2>/tmp/err
+      echo "$? $(wc -l < /tmp/requests) $(wc -l < /tmp/items) $(grep -c "GET /things?limit=50&page=3 returned 000" /tmp/err)"'
+}
+read -r rc requests items named <<<"$(paging fail || true)"
+[ "${rc:-0}" != 0 ] && [ "$requests" = 3 ] && [ "$named" = 1 ] \
+  && pass "a failed request ends pages with an error naming it, after $requests requests" \
+  || fail "pages, with its third request failing: rc ${rc:-none}, ${requests:-?} requests, ${items:-?} items"
+read -r rc requests items named <<<"$(paging same || true)"
+[ "${rc:-1}" = 0 ] && [ "$requests" = 2 ] && [ "$items" = 50 ] \
+  && pass "a page served again ends the list" || fail "pages, served one page: rc ${rc:-none}, ${requests:-?} requests, ${items:-?} items"
+
 echo "== Backups and pruning (the reference's stage 8)"
 n="$(issue "Before the backup")"
 human POST "/repos/testorg/testbed-coordination/issues/$n/comments" '{"body": "A comment."}' >/dev/null
 ledger "INSERT INTO kv VALUES ('stage9', 'before')"
 archive 'mkdir -p /archive/base && echo before > /archive/base/stage9.md'
+# Comments posted throughout, as agents write to Forgejo while the daily backup runs.
+w="$(issue "Written to throughout")"
+while :; do human POST "/repos/testorg/testbed-coordination/issues/$w/comments" '{"body": "Meanwhile."}' >/dev/null 2>&1 || true; done &
+writing=$!
 made=()
 for i in 1 2 3; do
   if out="$(BACKUP_KEEP=2 scripts/backup.sh 2>&1)"; then
@@ -135,6 +171,11 @@ for i in 1 2 3; do
   fi
   sleep 1
 done
+kill "$writing"
+wait "$writing" 2>/dev/null || true
+writing=""
+written="$(human GET "/repos/testorg/testbed-coordination/issues/$w" | jq -r .comments)"
+[ "$written" -gt 2 ] && pass "$written comments were posted while the backups ran" || fail "only $written comments were posted during the backups"
 left="$(ls -1 "$backups" | grep -E '^[0-9]+T[0-9]+Z$' | sort | tr '\n' ' ')"
 [ "$left" = "${made[1]:-} ${made[2]:-} " ] && pass "three backups with BACKUP_KEEP=2 left the newest two ($left)" \
   || fail "left: $left; made: ${made[*]}"
@@ -160,10 +201,21 @@ kitjson() { ui -H 'Accept: application/json' "$site/"; }
   && pass "the kit page shows the last backup's folder" || fail "the last backup: $(kitjson | jq -c .backup)"
 backup_notice() { kitjson | jq -e --arg t "$1" '.notices[] | select(.kind == "backup" and (.text | contains($t)))'; }
 log="$dir/backup.log"
-BACKUP_DIR=/proc/no-backups BACKUP_LOG="$log" scripts/backup.sh >/dev/null 2>&1 && fail "a backup into /proc succeeded"
-until_true 120 backup_notice "failed: see $log" && pass "a failed backup is a notice" \
+# With Forgejo stopped, the snapshot's first request fails, and ends it.
+dc stop forgejo >/dev/null 2>&1
+rc=0
+BACKUP_LOG="$log" timeout 300 scripts/backup.sh >/dev/null 2>&1 || rc=$?
+dc up -d --wait forgejo >/dev/null 2>&1
+case "$rc" in
+  0) fail "a backup with Forgejo stopped succeeded" ;;
+  124) fail "a backup with Forgejo stopped never ended" ;;
+  *) pass "a backup with Forgejo stopped fails at once" ;;
+esac
+why="taking the snapshot before: kit: GET /orgs/testorg/repos?limit=50&page=1 returned 000, expected 200"
+until_true 120 backup_notice "$why. See $log" && pass "a failed backup is a notice, saying where it failed and why" \
   || fail "no notice of the failure: $(kitjson | jq -c '.notices, .backup')"
-kit | grep -qF "failed: see $log" && pass "and the kit page shows it, with its log" || fail "the kit page doesn't show the failure"
+kit | grep -qF "See $log" && kit | grep -qF "page=1 returned 000" && pass "and the kit page shows it, with why and its log" \
+  || fail "the kit page doesn't show the failure"
 # The last success, 27 hours before now: the daily job hasn't run.
 printf '%s\n%s\n' "$(( $(date +%s) - 27 * 3600 ))" "$newest" > "$state/control/backup-ok"
 until_true 120 backup_notice "No backup has succeeded since" && pass "a day without a backup is a notice" \
@@ -207,7 +259,7 @@ grep -qx MATCH <<<"$cmp" && pass "every repository, ref and item matches the bac
   && pass "the run archive is the backup's" || fail "the run archive: $(archive 'ls -l /archive/base')"
 until_true 120 curl -fsS "http://127.0.0.1:3326/status" && pass "the dispatcher answers again" \
   || fail "the dispatcher doesn't answer after restoring"
-out="$(scripts/bootstrap.sh 2>&1 | tail -1)"
+out="$(scripts/bootstrap.sh 2>/dev/null | tail -1)"
 [ "$out" = 0 ] && pass "bootstrap finds nothing to change" || fail "bootstrap after restoring: $out"
 
 echo "== New agents start stopped"

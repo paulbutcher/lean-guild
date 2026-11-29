@@ -77,13 +77,7 @@ ensure_token() {
 }
 
 team_id() {
-  local page=1 got
-  while :; do
-    got="$(call 200 GET "/orgs/$ORG/teams?limit=50&page=$page")"
-    jq -r --arg n "$1" '.[] | select(.name == $n) | .id' <<<"$got"
-    [ "$(jq length <<<"$got")" -lt 50 ] && break
-    page=$((page + 1))
-  done
+  pages "/orgs/$ORG/teams" | jq -r --arg n "$1" 'select(.name == $n) | .id'
 }
 
 # ensure_team NAME UNITS MEMBER REPO...: the team exists with these unit permissions,

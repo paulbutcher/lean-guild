@@ -81,7 +81,9 @@ def viewCases : List (String × Bool) :=
      has (text (kitView site now st)) "2026-11-25 10:00:00 UTC"),
    ("the kit page shows a backup's failure only when it is newer than the last success",
      let at_ (ok failed : String) := { st with backups :=
-       { okAt := some ok, folder := some "/backups/x", failedAt := some failed, log := some "/state/backup.log" } }
+       { okAt := some ok, folder := some "/backups/x", failedAt := some failed, log := some "/state/backup.log",
+         reason := some "dumping Forgejo: malformed" } }
+     has (text (kitView site now (at_ "2026-11-27T03:30:00Z" "2026-11-28T03:30:00Z"))) "dumping Forgejo: malformed" &&
      has (text (kitView site now (at_ "2026-11-27T03:30:00Z" "2026-11-28T03:30:00Z"))) "/state/backup.log" &&
      !has (text (kitView site now (at_ "2026-11-28T03:30:00Z" "2026-11-27T03:30:00Z"))) "/state/backup.log"),
    ("the layout carries the anti-forgery token for HTMX",

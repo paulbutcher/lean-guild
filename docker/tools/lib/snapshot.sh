@@ -8,24 +8,12 @@
 #   ref:<repo>:tags/<tag>       commit
 #   item:<repo>#<n>             {title, state, pr, comments}: issues and pull requests
 
-# pages PATH: every item of a paged list.
-pages() {
-  local path="$1" sep="?" page=1 n
-  case "$path" in *\?*) sep="&" ;; esac
-  while :; do
-    call 200 GET "$path${sep}limit=50&page=$page" > "$RESP.page"
-    jq -c '.[]' "$RESP.page"
-    n="$(jq length "$RESP.page")"
-    [ "$n" -lt 50 ] && break
-    page=$((page + 1))
-  done
-}
-
 cmd_snapshot() {
   TOKEN="$(token_of human)"
-  local r
+  local r repos
+  repos="$(pages "/orgs/$ORG/repos" | jq -r .name)"
   {
-    for r in $(pages "/orgs/$ORG/repos" | jq -r .name); do
+    for r in $repos; do
       jq -nc --arg r "$r" '{("repo:" + $r): true}'
       pages "/repos/$ORG/$r/branches" | jq -c --arg r "$r" '{("ref:" + $r + ":heads/" + .name): .commit.id}'
       pages "/repos/$ORG/$r/tags" | jq -c --arg r "$r" '{("ref:" + $r + ":tags/" + .name): .commit.sha}'

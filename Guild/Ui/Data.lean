@@ -98,6 +98,7 @@ structure Backups where
   folder : Option String
   failedAt : Option String
   log : Option String
+  reason : Option String
 
 structure Status where
   paused : Bool
@@ -150,7 +151,8 @@ def Status.ofJson (j : Json) : Status :=
       let b := (j.getObjVal? "backup").toOption.getD .null
       let ok := (b.getObjVal? "ok").toOption.getD .null
       let failed := (b.getObjVal? "failed").toOption.getD .null
-      { okAt := field? ok "at", folder := field? ok "folder", failedAt := field? failed "at", log := field? failed "log" } }
+      { okAt := field? ok "at", folder := field? ok "folder", failedAt := field? failed "at", log := field? failed "log",
+        reason := field? failed "reason" } }
 
 structure Event where
   at_ : String

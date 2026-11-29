@@ -222,7 +222,8 @@ def kitView (s : Site) (now : Float) (st : Status) : List (Node .flow) :=
     | _, _ => [p ["No backup has succeeded yet."]]
   -- ISO times in one zone order as text does.
   let failed := (st.backups.failedAt.filter (fun t => st.backups.okAt.all (· < t))).toList.map fun t =>
-    (p [txt "The backup ", at_ now t, txt s!" failed: see {(st.backups.log.filter (!·.isEmpty)).getD "scripts/backup.sh's output"}."]
+    let why := ((st.backups.reason.filter (!·.isEmpty)).map (s!" {·}")).getD ""
+    (p [txt "The backup ", at_ now t, txt s!" failed{why}. See {(st.backups.log.filter (!·.isEmpty)).getD "scripts/backup.sh's output"}."]
       { class_ := "failed" } : Node .flow)
   ([h1 ["The kit"],
     div

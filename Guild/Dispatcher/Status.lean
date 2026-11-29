@@ -158,39 +158,46 @@ def kitSummary : D String := do
 /-! ## Backups
 
 `scripts/backup.sh` records its last success in `control/backup-ok`, as its time and folder, and
-its last failure in `control/backup-failed`, as its time and log, one per line. -/
+its last failure in `control/backup-failed`, as its time, its log and why it failed, one per
+line. -/
 
 /-- A day's backup and a few hours' grace, for a Mac that slept through 03:30. -/
 def backupDue : Float := 26 * 3600
 
-def backupRecord (name : String) : D (Option (Float × String)) := do
+structure BackupRecord where
+  at_ : Float
+  detail : String
+  reason : String
+
+def backupRecord (name : String) : D (Option BackupRecord) := do
   let path := (← read).control / name
   unless ← path.pathExists do return none
-  match (← IO.FS.readFile path).splitOn "\n" with
-  | t :: rest => return (parseFloat? t.trimAscii.toString).map (·, (rest.headD "").trimAscii.toString)
-  | [] => return none
+  let line (ls : List String) (i : Nat) := (ls.getD i "").trimAscii.toString
+  let ls := (← IO.FS.readFile path).splitOn "\n"
+  return (parseFloat? (line ls 0)).map ({ at_ := ·, detail := line ls 1, reason := line ls 2 })
 
 /-- A failure newer than the last success is a notice, and so is no success for `backupDue`,
 counted from the first start when there has never been one: the job may never have run. -/
 def checkBackups : D Unit := do
   let ok ← backupRecord "backup-ok"
-  if let some (at_, logFile) ← backupRecord "backup-failed" then
-    if ok.all (·.1 < at_) then
-      let see := if logFile.isEmpty then "scripts/backup.sh's output" else logFile
-      discard <| addNotice s!"backup-failed:{at_.floor.toUInt64}" "backup" none none
-        s!"The backup at {Time.iso at_} failed: see {see}."
-  let since ← match ok with | some (t, _) => pure t | none => firstStarted
+  if let some f ← backupRecord "backup-failed" then
+    if ok.all (·.at_ < f.at_) then
+      let why := if f.reason.isEmpty then "" else s!" {f.reason}"
+      let see := if f.detail.isEmpty then "scripts/backup.sh's output" else f.detail
+      discard <| addNotice s!"backup-failed:{f.at_.floor.toUInt64}" "backup" none none
+        s!"The backup at {Time.iso f.at_} failed{why}. See {see}."
+  let since ← match ok with | some r => pure r.at_ | none => firstStarted
   if (← now) - since > backupDue then
     let what := if ok.isSome then s!"since {Time.iso since}" else s!"since the kit started on {Time.iso since}"
     discard <| addNotice s!"backup-missed:{since.floor.toUInt64}" "backup" none none
       s!"No backup has succeeded {what}. Check that the daily backup is installed (scripts/backup-install.sh) and that Docker was running at 03:30."
 
 def backupJson : D Json := do
-  let entry (name field : String) : D Json := do
-    return match ← backupRecord name with
-      | some (t, v) => Json.mkObj [("at", toJson (Time.iso t)), (field, toJson v)]
-      | none => .null
-  return Json.mkObj [("ok", ← entry "backup-ok" "folder"), ("failed", ← entry "backup-failed" "log")]
+  let ok := (← backupRecord "backup-ok").map fun r =>
+    Json.mkObj [("at", toJson (Time.iso r.at_)), ("folder", toJson r.detail)]
+  let failed := (← backupRecord "backup-failed").map fun r =>
+    Json.mkObj [("at", toJson (Time.iso r.at_)), ("log", toJson r.detail), ("reason", toJson r.reason)]
+  return Json.mkObj [("ok", ok.getD .null), ("failed", failed.getD .null)]
 
 /-! ## JSON -/
 

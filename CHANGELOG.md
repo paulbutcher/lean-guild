@@ -5,6 +5,9 @@
 - A merge fast-forwards `main` to the pull request's head, and CI skips the build on a push whose head already passed as a pull request's; existing repositories take the new settings and workflow through `scripts/setup-repo.sh`.
 - A pull request whose head lacks `main`'s newest commits is conflicting, and its author is told to merge `main` into it.
 - What waits on the human, and who an issue is assigned to, follow from the units the human holds, so the kit page, the assignments and the dispatcher always agree.
+- The backup dumps Forgejo from an online copy of its database, so it succeeds while agents write, and tries the dump twice.
+- A failed backup's notice says which step failed and why.
+- The kit's paging stops at a failed request, where the backup's snapshot could loop forever.
 - A recommendation the coordinator adopted is `adopted` until it closes, and an upstream issue an item waits on is `blocking`, held by the human.
 
 ## v0.13.0

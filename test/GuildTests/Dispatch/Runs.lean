@@ -294,21 +294,23 @@ def ciRun (status : RunStatus) (created : String) : Fake.RunPart :=
 def marked (t : T) : IO (List String) := do return (← t.env.caches.ciMarked.get).toList.map (·.1)
 
 /-- A backup's record in `control/`, as `scripts/backup.sh` writes it, `ago` seconds before now. -/
-def record (t : T) (name : String) (ago : Nat) (detail : String) : IO Unit := do
-  IO.FS.writeFile (t.control / name) s!"{((← t.env.now) - ago.toFloat).floor.toUInt64}\n{detail}\n"
+def record (t : T) (name : String) (ago : Nat) (detail : String) (reason := "") :
+    IO Unit := do
+  IO.FS.writeFile (t.control / name) s!"{((← t.env.now) - ago.toFloat).floor.toUInt64}\n{detail}\n{reason}\n"
 
 def backupNotices (t : T) : ExceptT String IO (List String) := do
   return (← t.io (q "SELECT text FROM notices WHERE kind='backup'")).toList.map (·.str "text")
 
 def backups : List (String × (T → Check)) := [
-  ("a failed backup newer than the last success is one notice, naming its log", fun t => do
+  ("a failed backup newer than the last success is one notice, naming its log and why", fun t => do
     record t "backup-ok" 3600 "/backups/a"
-    record t "backup-failed" 60 "/state/control/backup.log"
+    record t "backup-failed" 60 "/state/control/backup.log" "dumping Forgejo, twice: malformed"
     t.io checkBackups
     t.io checkBackups
     let ns ← backupNotices t
     same ns.length 1 s!"{ns}"
-    ensure (ns.any (has · "see /state/control/backup.log")) s!"{ns}"),
+    ensure (ns.any (has · "dumping Forgejo, twice: malformed")) s!"{ns}"
+    ensure (ns.any (has · "See /state/control/backup.log")) s!"{ns}"),
   ("a failure older than the last success is no notice", fun t => do
     record t "backup-failed" 3600 "/state/control/backup.log"
     record t "backup-ok" 60 "/backups/b"
