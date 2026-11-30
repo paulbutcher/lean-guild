@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.17.1
+
+- A dispatcher that stops answering is shown as unhealthy, logs its threads and restarts itself after about 90 seconds (`DISPATCHER_WATCHDOG_SECONDS`), the web UI says it isn't answering rather than hanging, and its loops and timers no longer sleep on the task pool its HTTP server needs.
+
 ## v0.17.0
 
 - The web UI shows each run's log, from the agents and activity pages, as the run goes and after it ends: the runner writes it to the run archive as it goes, and the dispatcher, which mounts the archive read-only, serves it to the UI for the admin key.
