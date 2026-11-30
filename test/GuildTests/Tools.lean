@@ -84,6 +84,25 @@ def cases : List (String × T Unit) :=
       let n ← pullWith w "fine" passing
       let .error m ← out ((cli w "owner").rerun "lib" (some n)) | throw "a passing run was run again"
       ensure (has m "CI passes") m),
+   ("forge ci: a failure while the run's other job waits says so, and isn't re-run until the run ends", do
+      let w ← world
+      let some main ← lift ((w.as "owner").branch "lib" "main") | throw "no main"
+      let run (id : Nat) (macos : RunStatus) : Fake.RunPart :=
+        { run := { id, workflow := "checks.yml", status := if macos.finished then .failure else .waiting,
+                   sha := main.sha, event := "push", created := Fake.stamp 99999 },
+          jobs := [{ id := id + 1, name := "build", status := .failure, attempt := 1 },
+                   { id := id + 2, name := "macos", status := macos, attempt := 1 }] }
+      let put (part : Fake.RunPart) : IO Unit := w.ref.modify fun x => { x with repos := x.repos.map fun r =>
+        if r.name == "lib" then { r with runs := (r.runs.filter (·.run.sha != main.sha)).push part } else r }
+      put (run 90000 .waiting)
+      let .ok (line, ok) ← out ((cli w "owner").ciReport "lib" none) | throw "ci failed"
+      ensure (!ok && line.startsWith "failure" && has line "`checks.yml: build` failure" &&
+        has line "the run is still going, `checks.yml: macos` waiting") line
+      let .error m ← out ((cli w "owner").rerun "lib" none) | throw "a run still going was run again"
+      ensure (has m "only once it has ended" && has m "forge ci lib main --log") m
+      put (run 90000 .success)
+      let .ok said ← out ((cli w "owner").rerun "lib" none) | throw "the ended run wasn't run again"
+      ensure (has said "Running lib's run 90000") said),
    ("forge ci: a fast-forward's failed pull request run, passed since as a push, leaves main passing", do
       let w ← world
       let some main ← lift ((w.as "owner").branch "lib" "main") | throw "no main"

@@ -356,18 +356,27 @@ def rerunNote (repo sha : String) : D String := do
   return s!" (it was re-run {if reruns == 1 then "once" else s!"{reruns} times"}, and {failed} failed again{at_}: \
     it isn't the runner, so don't re-run it; fix it, or say on an issue what's wrong)"
 
-def pullFacts (it : Item) (b : Blocked) : D (Pull.Facts × Who) := do
+/-- A failure while the rest of its run is still going is CI's to hold, as CI running is, since the
+forge re-runs a run only once it ends: its author is told once, here, and is the holder again if
+the run ends failing. -/
+def failingOnce (agent key what log detail : String) : Owed :=
+  { agent, key, description := s!"CI failed on {what} ({detail}). The forge re-runs a run only once it has ended: \
+      read the failed job's log with `{log}`, and fix it if it's the code. You're woken again if the run ends failing." }
+
+def pullFacts (it : Item) (b : Blocked) : D (Pull.Facts × Who × List Owed) := do
   let e ← read
   let t ← now
   let tm := e.timings
   let pushes := it.events.filter fun ev => match ev.event with | .push => true | _ => false
   let pushed := Time.when ((pushes.getLast?.map (·.time)).getD it.pull.createdAt)
-  let (ci, late, ciAt) ← if e.hasCi it.repo then do
+  let (ci, late, ciAt, failing) ← if e.hasCi it.repo then do
       let (s, at_) ← ciSettled it.repo it.head
-      let late := (s == .none && t ≥ pushed + tm.noCi) || (s == .running && t ≥ max at_ pushed + tm.ciLate)
+      let going := s == .running || s == .failing
+      let late := (s == .none && t ≥ pushed + tm.noCi) || (going && t ≥ max at_ pushed + tm.ciLate)
       pure ((match s with
-        | .none => Pull.Ci.none | .running => .running | .failure => .failure | .success => .success), late, at_)
-    else pure (.unused, false, 0)
+        | .none => Pull.Ci.none | .running | .failing => .running | .failure => .failure
+        | .success => .success), late, at_, s == .failing)
+    else pure (.unused, false, 0, false)
   let verdicts := it.verdicts
   let asked := verdicts.filter fun (_, r) => r.verdict == .requestChanges
   let replied (w : String) (r : Review) : Bool :=
@@ -428,11 +437,16 @@ def pullFacts (it : Item) (b : Blocked) : D (Pull.Facts × Who) := do
             else s!". {it.repo} is below level 3, so the human approves its `API.lock`; your review is advisory")]
         else [],
       recheck := (times.filter (· > t)).min? }
-  return (f, who)
+  let author := authorOf e it
+  let once ← if failing && it.isOpen && e.isAgent author then do
+      pure [failingOnce author s!"ci-failing:{it.at_}:{it.head}" s!"pull request {it.at_}"
+        s!"forge ci {it.repo} {it.n} --log" (← ciDetailOf it.repo it.head)]
+    else pure []
+  return (f, who, once)
 
 /-! ## Releases -/
 
-def releaseFacts (repo : String) (items : List Forge.Issue) : D (Release.Facts × Who × List Item) := do
+def releaseFacts (repo : String) (items : List Forge.Issue) : D (Release.Facts × Who × List Item × List Owed) := do
   let e ← read
   let t ← now
   let tm := e.timings
@@ -440,7 +454,8 @@ def releaseFacts (repo : String) (items : List Forge.Issue) : D (Release.Facts �
   let sha := (main.map (·.sha)).getD ""
   let (ci, ciAt) ← ciSettled repo sha
   let since := max ciAt ((main.map (Time.when ·.timestamp)).getD 0)
-  let late := (ci == .none && t ≥ since + tm.noCi) || (ci == .running && t ≥ since + tm.ciLate)
+  let going := ci == .running || ci == .failing
+  let late := (ci == .none && t ≥ since + tm.noCi) || (going && t ≥ since + tm.ciLate)
   let labelled ← (items.filter (·.labels.contains "ready-for-release")).filterMapM fun i => readItem repo i.number
   let ready ← labelled.filterM awaitsRelease
   let unreleased := (← tagAtMain repo).isNone
@@ -456,10 +471,11 @@ def releaseFacts (repo : String) (items : List Forge.Issue) : D (Release.Facts �
   let fix ← if heading == .right then pure none else
     (items.filter fun i => i.isPull && some i.author == e.owner? repo).findSomeM? fun i => do
       let some it ← readItem repo i.number | return none
-      if it.pull.baseRef != "main" || !it.mergeScheduled || (← it.ci) == .failure then return none
+      if it.pull.baseRef != "main" || !it.mergeScheduled || (← it.ci) matches .failure | .failing then return none
       return if (← it.files).contains "CHANGELOG.md" then some it.at_ else none
   let f : Release.Facts :=
-    { mainCi := match ci with | .none => .none | .running => .running | .failure => .failure | .success => .success,
+    { mainCi := match ci with
+        | .none => .none | .running | .failing => .running | .failure => .failure | .success => .success,
       mainCiLate := late, unreleased, rfr := !ready.isEmpty, heading, held := !held.isEmpty, level3,
       decision := items.any fun i => !i.isPull && some i.author == e.coordinator? && i.title == s!"Release {repo}",
       fix := fix.isSome }
@@ -484,8 +500,13 @@ def releaseFacts (repo : String) (items : List Forge.Issue) : D (Release.Facts �
   let who : Who :=
     { roles := [(.owner, (e.owner? repo).toList), (.coordinator, [e.coordinator?.getD e.human]), (.pr, fix.toList)],
       notes := [(.owner, ownerNote), (.coordinator, how ++ what)],
-      recheck := if (ci == .none || ci == .running) && !late then
+      recheck := if (ci == .none || going) && !late then
           some (since + if ci == .none then tm.noCi else tm.ciLate) else none }
-  return (f, who, ready)
+  let once ← match ci, e.owner? repo with
+    | .failing, some owner => do
+      pure [failingOnce owner s!"main-failing:{repo}:{sha}" s!"{repo}'s main, {sha.take 12}" s!"forge ci {repo} main --log"
+        (← ciDetailOf repo sha)]
+    | _, _ => pure []
+  return (f, who, ready, once)
 
 end Guild.Dispatcher

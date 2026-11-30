@@ -186,10 +186,14 @@ structure Job where
 
 inductive CiState where
   | none | running | success | failure
+  /-- A job's newest run failed while another job's is still going: the forge can re-run the run
+  only once it ends. -/
+  | failing
   deriving Repr, BEq, DecidableEq, Inhabited
 
 def CiState.name : CiState → String
   | .none => "none" | .running => "running" | .success => "success" | .failure => "failure"
+  | .failing => "failure"
 
 /-- One run of a CI job on a commit. Of two runs of a job, the one with the greater `at_` is newer. -/
 structure JobRun where
@@ -210,9 +214,21 @@ its condition passes. -/
 def ciOf (rs : List JobRun) : CiState :=
   let rs := newestRuns rs
   if rs.isEmpty then .none
-  else if rs.any (fun r => [RunStatus.failure, .cancelled, .blocked].contains r.status) then .failure
+  else if rs.any (fun r => [RunStatus.failure, .cancelled, .blocked].contains r.status) then
+    if rs.all (·.status.finished) then .failure else .failing
   else if rs.all (fun r => r.status == .success || r.status == .skipped) then .success
   else .running
+
+/-- What a failure rests on: each job whose newest run failed, and while others are still going,
+what they are doing. Empty unless a job failed. -/
+def ciDetail (rs : List JobRun) : String :=
+  let rs := newestRuns rs
+  let failed := rs.filter fun r => [RunStatus.failure, .cancelled, .blocked].contains r.status
+  let going := rs.filter (!·.status.finished)
+  let jobs (l : List JobRun) (f : JobRun → String) := ", ".intercalate (l.map f)
+  if failed.isEmpty then ""
+  else s!"{jobs failed fun r => s!"`{r.job}` {r.status.name}"}" ++
+    (if going.isEmpty then "" else s!"; the run is still going, {jobs going fun r => s!"`{r.job}` {r.status.name}"}")
 
 /-- A commit status as a run of its job. The forge names it `<workflow> / <job> (<event>)`, and the
 job is the same whatever the event. -/

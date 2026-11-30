@@ -43,6 +43,22 @@ theorem newest_all_pass (rs : List JobRun) (h : newestRuns rs ≠ [])
   unfold ciOf
   rw [ite_eq_right (by simpa [List.isEmpty_iff] using h), ite_eq_right (by simp only [none_fail]; decide), ite_eq_left all_pass]
 
+/-- A failure is `failing` only while another job is still going: then the forge can't re-run it. -/
+theorem failing_while_going (rs : List JobRun) (h : ciOf rs = .failing) :
+    (newestRuns rs).any (!·.status.finished) = true := by
+  revert h
+  simp only [ciOf]
+  split <;> (try split) <;> (try split) <;> simp_all [List.all_eq_true, List.any_eq_true]
+
+/-- inkproof-web's run 1905: `build` failed while `macos` waited for a runner, and then ran. -/
+def waitingRunner : Bool :=
+  let at_ (job : String) (status : RunStatus) : JobRun := { job, at_ := "2026-12-01T13:00:00Z", status }
+  let going := [at_ "checks.yml: build" .failure, at_ "checks.yml: macos" .waiting]
+  let ended := [at_ "checks.yml: build" .failure, at_ "checks.yml: macos" .success]
+  ciOf going == .failing && ciOf ended == .failure &&
+    ciDetail going == "`checks.yml: build` failure; the run is still going, `checks.yml: macos` waiting" &&
+    ciDetail ended == "`checks.yml: build` failure" && ciDetail [at_ "x" .success] == ""
+
 /-- Runs of three jobs, each `(job, status)`, listed oldest first. -/
 def runsOf (spec : List (Nat × Nat)) : List JobRun :=
   let statuses := [RunStatus.success, .failure, .running, .skipped, .cancelled]
@@ -90,6 +106,8 @@ def check : IO Bool := do
     else s!"FAIL: an older run of a job changed a commit's CI: {r}")
   IO.println (if fastForwardPasses then "PASS: a pull request's failed run, superseded by the push's, leaves the commit passing"
     else "FAIL: a pull request's failed run, superseded by the push's, still fails the commit")
-  return encoded && newest && fastForwardPasses
+  IO.println (if waitingRunner then "PASS: a failure while another job waits is failing, and says what it waits on"
+    else "FAIL: a failure while another job waits")
+  return encoded && newest && fastForwardPasses && waitingRunner
 
 end GuildTests.Forge

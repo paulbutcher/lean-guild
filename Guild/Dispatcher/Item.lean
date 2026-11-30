@@ -224,6 +224,11 @@ def ciSettled (repo sha : String) : D (CiState × Float) := do
 
 def ciState (repo sha : String) : D CiState := do return (← ciSettled repo sha).1
 
+/-- What a commit's failure rests on, as `ciDetail` says it. -/
+def ciDetailOf (repo sha : String) : D String := do
+  let st ← fg ((← forge).statuses repo sha)
+  return ciDetail ((st.filter (·.context.startsWith "checks")).map (·.jobRun))
+
 def Item.ci (it : Item) : D CiState := do
   if (← read).hasCi it.repo then ciState it.repo it.head else return .none
 

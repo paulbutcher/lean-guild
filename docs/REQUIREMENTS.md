@@ -54,7 +54,7 @@ The guild is a kit that runs a team of Claude Code agents on a Lean project thro
 | What each agent owes | the state's agent holders, resolved by `stateOwes` | `obligations`, kept by `sync`; wakes; the agents page |
 | What waits on the human | `heldByHuman`: the units the human holds | the human's assignments in the forge; `waiting_on_you`; the summary's count; the coordinator's idle summary |
 | What an item's `Blocked-by:` lines name, and whether they block it | `blockedByLines` and `blockedRules` | `blocked_by` and `waits`; the `blocked` label; `blocking` on upstream issues |
-| A commit's CI result | `ciOf`: the newest run of each job, whatever event made it, so a fast-forward's superseded pull request run counts for nothing | `ciSettled` and the wakes, from statuses; `forge ci` and its re-run refusal, and the gatekeeper's approvals and releases, from runs |
+| A commit's CI result | `ciOf`: the newest run of each job, whatever event made it, so a fast-forward's superseded pull request run counts for nothing, and a failure while another job is still going is CI's to hold until the run ends, its owner woken once | `ciSettled` and the wakes, from statuses; `forge ci` and its re-run refusal, and the gatekeeper's approvals and releases, from runs |
 | Whether CI may be running | `ciRepos`: repositories a webhook marked, or a check found busy | `ci`; the summary; what a drain waits for |
 | Paused, draining, an agent stopped, a run asked to stop | `Guild.Control`: files in `control/` | the dispatcher's claims and `agentState`; the gatekeeper; the runner; the UI |
 | Drained | `drained`: draining with nothing under way | `drained`; the summary; the kit page |

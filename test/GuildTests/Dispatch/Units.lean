@@ -24,6 +24,14 @@ def pr (t : T) (n : Nat) (sha := defaultSha) (ci := Ci.success) (events : Option
   t.state s!"{core}#{n}"
 
 def pulls : List (String × (T → Check)) := [
+  ("a failure on a head while the run's other job waits is CI's, and wakes the author once", fun t => do
+    t.pull core 30 "core" (sha := sha 'w')
+    let time ← t.at 0
+    t.repo core fun r => { r with statuses := [(sha 'w', { context := "checks / build (pull_request)", state := .failure, updatedAt := time }),
+      (sha 'w', { context := "checks / macos (pull_request)", state := .pending, updatedAt := time })] ++ r.statuses.filter (·.1 != sha 'w') }
+    for _ in [1, 2] do t.evaluate core 30
+    same (← t.state s!"{core}#30") (some ("CI running", ["timer"]))
+    same ((← t.descriptions "core").filter (has · s!"CI failed on pull request {core}#30")).length 1),
   ("what its author must fix", fun t => do
     same (← pr t 1 (ci := .failure)) (some ("CI failing", ["core"]))
     same (← pr t 2 (sha := sha 'b') (mergeable := some false)) (some ("conflicting", ["core"]))
@@ -172,6 +180,26 @@ def releases : List (String × (T → Check)) := [
   ("9: CI failing on main", fun t => do
     setUp t
     t.status core mainSha .failure
+    same (← release t) (some ("main failing", ["core"]))),
+  ("a failure on main while the run's other job waits is CI's, and wakes the owner once", fun t => do
+    setUp t
+    t.issue core 5 "scale" ["request", "accepted", "ready-for-release"]
+    let st (context : String) (state : StatusState) : ExceptT String IO (String × Status) := do
+      return (mainSha, { context, state, updatedAt := ← t.at 0 })
+    let put (macos : StatusState) : Check := do
+      let s ← [st "checks / build (push)" .failure, st "checks / macos (push)" macos].mapM id
+      t.repo core fun r => { r with statuses := s ++ r.statuses.filter (·.1 != mainSha) }
+    put .pending
+    same (← release t) (some ("main CI running", ["timer"]))
+    t.pass 600
+    same (← release t) (some ("main CI running", ["timer"]))
+    let told := (← t.descriptions "core").filter (has · "CI failed on")
+    same told.length 1 s!"the owner's wakes: {told}"
+    ensure (told.all fun d => has d "`checks / build` failure" && has d "`checks / macos` running" && has d "forge ci t-core main --log") (toString told)
+    -- Waiting longer than CI may run, it is the owner's to find out why, as any CI that runs on.
+    t.pass 3600
+    same (← release t) (some ("main CI stuck", ["core"]))
+    put .success
     same (← release t) (some ("main failing", ["core"]))),
   ("a fast-forward's failed pull request run, passed since as a push, leaves main passing", fun t => do
     setUp t

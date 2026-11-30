@@ -138,11 +138,11 @@ its lines name. -/
 def owedOn (it : Item) : D ItemOwes := do
   let b ← blockedRules it
   let label := s!"{it.kind} {it.at_}"
-  let (owes, who, waitsOn) ← if it.isPull then do
-      let (f, who) ← pullFacts it b
+  let (owes, who, waitsOn, once) ← if it.isPull then do
+      let (f, who, once) ← pullFacts it b
       if f.isOpen && f.ci == .failure then checkReruns it.repo (some it.n) it.head
       let s := Pull.state f
-      pure (← stateOwes it.at_ "pull request" s s.name.label who label, who, [])
+      pure (← stateOwes it.at_ "pull request" s s.name.label who label, who, [], once)
     else do
       let (f, who) ← issueFacts it b
       let s := Issue.state f
@@ -150,11 +150,11 @@ def owedOn (it : Item) : D ItemOwes := do
         | .inProgress => prsFor it.repo it.n
         | .ready => pure [s!"release:{it.repo}"]
         | _ => pure []
-      pure (← stateOwes it.at_ (kindLabel f.kind) s s.name.label who label, who, on)
+      pure (← stateOwes it.at_ (kindLabel f.kind) s s.name.label who label, who, on, [])
   setWaits it.at_ waitsOn
   let asked := (← asks it).map fun (a, what, d) => ({ agent := a, what, description := d, quiet := false } : Owe)
   recheck it.at_ who.recheck
-  return { owes := owes ++ asked, owed := b.owed ++ (← notices it), blocked := b.blocked, found := b.found }
+  return { owes := owes ++ asked, owed := b.owed ++ (← notices it) ++ once, blocked := b.blocked, found := b.found }
 
 /-- What one item owes now: its obligations, and its notices queued; its `blocked` label kept, and
 the human assigned exactly while they hold it. With `fresh` it is read afresh, as for a webhook or a claim. The
@@ -208,7 +208,8 @@ def evaluateRelease (repo : String) : D Unit := do
   let items ← openItems repo
   listed repo items
   recordHeld repo items
-  let (f, who, ready) ← releaseFacts repo items
+  let (f, who, ready, once) ← releaseFacts repo items
+  for o in once do queue o
   if f.mainCi == .failure then
     if let some m ← mainOf repo then checkReruns repo none m.sha
   let s := Release.state f

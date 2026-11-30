@@ -84,17 +84,24 @@ def Cli.headOf (c : Cli) (repo : Repo) (target : Option Nat) : Out String := do
     let some p ← liftM' (c.forge.pull repo n) | refuse s!"{repo}#{n} isn't a pull request"
     return p.headSha
 
-def Cli.ci (c : Cli) (repo : Repo) (target : Option Nat) : Out (String × CiState) := do
+/-- The head's sha, CI's result for it, and what a failure rests on. -/
+def Cli.ciOf (c : Cli) (repo : Repo) (target : Option Nat) : Out (String × CiState × String) := do
   let sha ← c.headOf repo target
-  return (sha, ciOf (← liftM' (c.forge.jobRuns repo sha)).2)
+  let jobs := (← liftM' (c.forge.jobRuns repo sha)).2
+  return (sha, Forge.ciOf jobs, ciDetail jobs)
+
+def Cli.ci (c : Cli) (repo : Repo) (target : Option Nat) : Out (String × CiState) := do
+  let (sha, state, _) ← c.ciOf repo target
+  return (sha, state)
 
 def times (n : Nat) : String := if n == 1 then "once" else if n == 2 then "twice" else s!"{n} times"
 
 def Cli.ciReport (c : Cli) (repo : Repo) (target : Option Nat) : Out (String × Bool) := do
-  let (sha, state) ← c.ci repo target
+  let (sha, state, detail) ← c.ciOf repo target
   let reruns ← liftM' (c.forge.reruns repo sha)
   let note := if reruns == 0 then "" else s!"; re-run {times reruns} of the {c.rerunLimit} allowed"
-  return (s!"{state.name} ({sha.take 12}){note}", state == .success)
+  let detail := if detail.isEmpty then "" else s!": {detail}"
+  return (s!"{state.name} ({sha.take 12}){detail}{note}", state == .success)
 
 /-- A log line without the runner's timestamp. -/
 def unstamp (line : String) : String :=
@@ -126,9 +133,13 @@ def Cli.ciLogs (c : Cli) (repo : Repo) (target : Option Nat) (everything : Bool)
 /-- Runs the newest run for the head again, if it failed, and if the head's re-runs, counted from
 the forge, are within the limit. -/
 def Cli.rerun (c : Cli) (repo : Repo) (target : Option Nat) : Out String := do
-  let sha ← c.headOf repo target
-  if ciOf (← liftM' (c.forge.jobRuns repo sha)).2 == .success then
+  let (sha, state, detail) ← c.ciOf repo target
+  if state == .success then
     refuse s!"CI passes on {sha.take 12}: the newest run of each job succeeded, so nothing needs running again"
+  if state == .failing then
+    let which := match target with | some n => toString n | none => "main"
+    refuse (s!"{sha.take 12}: {detail}. The forge re-runs a run only once it has ended: until then, read the " ++
+      s!"failed job's log with `forge ci {repo} {which} --log`, and fix it if it's the code.")
   let some run := (← liftM' (c.forge.runs repo sha)).head? | refuse s!"no CI run for {sha.take 12} in {repo}"
   unless run.status == .failure || run.status == .cancelled do
     refuse s!"run {run.id} for {sha.take 12} is {run.status.name}: only a failed run is run again"
