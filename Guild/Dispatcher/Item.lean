@@ -214,23 +214,13 @@ def Item.files (it : Item) : D (List String) := do
 
 /-! ## Reading the forge -/
 
-inductive CiState where
-  | success | failure | running | none
-  deriving BEq, Repr, Inhabited
-
-/-- CI as branch protection sees it, from the statuses whose context starts with `checks`, and
-when they last changed (0 if there are none). -/
+/-- CI for a commit, from the statuses whose context starts with `checks`, and when they last
+changed (0 if there are none). -/
 def ciSettled (repo sha : String) : D (CiState × Float) := do
   let st ← fg ((← forge).statuses repo sha)
   let checks := st.filter (·.context.startsWith "checks")
   let at_ := (checks.map (Time.when ·.updatedAt)).foldl max 0
-  if checks.isEmpty then return (.none, at_)
-  if checks.any fun s => s.state == .failure || s.state == .error then return (.failure, at_)
-  -- A job skipped by its condition, such as macos where no runner serves it, passes, as the
-  -- forge's combined status has it.
-  if checks.all fun s => s.state == .success || s.state == .warning || s.state == .other "skipped" then
-    return (.success, at_)
-  return (.running, at_)
+  return (ciOf (checks.map (·.jobRun)), at_)
 
 def ciState (repo sha : String) : D CiState := do return (← ciSettled repo sha).1
 

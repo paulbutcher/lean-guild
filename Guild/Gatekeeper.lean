@@ -8,7 +8,7 @@ public import Guild.Forge
 public import Guild.Core.Version
 
 /-! The gatekeeper's rules. It approves a pull request into `main` once the forge's record of the
-CI runs for its head commit shows the CI workflow, and every run for that commit, succeeded. It
+CI runs for its head commit shows the CI workflow ran, and the newest run of each job succeeded. It
 never reads commit statuses, which any account with write access can post under CI's name. At
 level 3 it also releases, when the coordinator asks. -/
 
@@ -43,19 +43,9 @@ def level (codeowners : Option String) (me coordinator : String) : Nat :=
 
 /-! ## CI -/
 
-inductive Ci where
-  | none | running | success | failure
-  deriving Repr, BEq, DecidableEq
-
-def Ci.name : Ci → String
-  | .none => "none" | .running => "running" | .success => "success" | .failure => "failure"
-
-/-- CI for a commit, from its runs: none unless the CI workflow ran. -/
-def ci (workflow : String) (runs : List Run) : Ci :=
-  if !runs.any (·.workflow == workflow) then .none
-  else if runs.all (·.status == .success) then .success
-  else if runs.any (fun r => [RunStatus.failure, .cancelled, .skipped, .blocked].contains r.status) then .failure
-  else .running
+/-- CI for a commit, from its runs and their jobs: none unless the CI workflow ran. -/
+def ci (workflow : String) (runs : List Run) (jobs : List JobRun) : CiState :=
+  if !runs.any (·.workflow == workflow) then .none else ciOf jobs
 
 /-- Whether `me` has a live approval of `sha`. -/
 def approved (me sha : String) (reviews : List Review) : Bool :=

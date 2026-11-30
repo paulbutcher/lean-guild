@@ -182,6 +182,50 @@ structure Job where
   attempt : Nat
   deriving Repr, BEq
 
+/-! ## CI's result for a commit -/
+
+inductive CiState where
+  | none | running | success | failure
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+def CiState.name : CiState → String
+  | .none => "none" | .running => "running" | .success => "success" | .failure => "failure"
+
+/-- One run of a CI job on a commit. Of two runs of a job, the one with the greater `at_` is newer. -/
+structure JobRun where
+  job : String
+  at_ : String
+  status : RunStatus
+  deriving Repr, BEq
+
+/-- Each job's newest run, in the order the jobs first appear; of two as new, the first listed. -/
+def newestRuns (rs : List JobRun) : List JobRun :=
+  rs.foldl (fun acc r =>
+    if acc.any (·.job == r.job) then acc.map fun o => if o.job == r.job && o.at_ < r.at_ then r else o
+    else acc ++ [r]) []
+
+/-- CI's result for a commit: the newest run of each job decides, whatever event made it, since a
+fast-forward merge leaves a pull request's runs on main's commit beside the push's. A job skipped by
+its condition passes. -/
+def ciOf (rs : List JobRun) : CiState :=
+  let rs := newestRuns rs
+  if rs.isEmpty then .none
+  else if rs.any (fun r => [RunStatus.failure, .cancelled, .blocked].contains r.status) then .failure
+  else if rs.all (fun r => r.status == .success || r.status == .skipped) then .success
+  else .running
+
+/-- A commit status as a run of its job. The forge names it `<workflow> / <job> (<event>)`, and the
+job is the same whatever the event. -/
+def Status.jobRun (s : Status) : JobRun :=
+  let parts := s.context.splitOn " ("
+  let job := if parts.length > 1 && s.context.endsWith ")" then " (".intercalate parts.dropLast else s.context
+  { job, at_ := s.updatedAt, status := match s.state with
+      | .success | .warning => .success
+      | .failure | .error => .failure
+      | .pending => .running
+      | .other "skipped" => .skipped
+      | .other n => .other n }
+
 structure Release where
   tag : String
   draft : Bool
@@ -334,6 +378,18 @@ def reruns (f : Forge) (repo : Repo) (sha : String) : M Nat := do
     let top := (← f.jobs repo r.id).foldl (fun m j => max m j.attempt) 1
     n := n + (top - 1)
   return n
+
+/-- Each job's runs on a commit, from the forge's record of its CI runs, and the runs. A run that
+lists no jobs stands for itself, and one skipped whole ran nothing, so it fails. -/
+def jobRuns (f : Forge) (repo : Repo) (sha : String) : M (List Run × List JobRun) := do
+  let runs ← f.runs repo sha
+  let mut out := []
+  for r in runs do
+    let jobs ← f.jobs repo r.id
+    out := out ++ if jobs.isEmpty then
+        [{ job := s!"run {r.id}", at_ := r.created, status := if r.status == .skipped then .failure else r.status }]
+      else jobs.map fun j => { job := s!"{r.workflow}: {j.name}", at_ := r.created, status := j.status }
+  return (runs, out)
 
 /-- The line of a CI job's log that says what failed, if one does: the last that names a failure. -/
 def failedLine (log : String) : Option String :=

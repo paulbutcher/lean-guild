@@ -42,7 +42,7 @@ structure State where
   /-- Each repository's level, with the commit of `main` it was read at. -/
   levels : IO.Ref (List (Repo × String × Nat))
   /-- What was last logged of each pull request, to log each change once. -/
-  seen : IO.Ref (List ((Repo × Nat) × String × Ci))
+  seen : IO.Ref (List ((Repo × Nat) × String × CiState))
   /-- Waiting work, in order; a job already waiting isn't queued again. -/
   queue : Std.Mutex (Array Job)
   releasing : Std.Mutex Unit
@@ -70,13 +70,14 @@ def levelOf (e : Env) (st : State) (repo : Repo) : M Nat := do
   st.levels.modify fun ls => (repo, main.sha, l) :: ls.filter (·.1 != repo)
   return l
 
-def ciOf (e : Env) (repo : Repo) (sha : String) : M Ci := do
-  return ci e.workflow (← e.forge.runs repo sha)
+def ciFor (e : Env) (repo : Repo) (sha : String) : M CiState := do
+  let (runs, jobs) ← e.forge.jobRuns repo sha
+  return ci e.workflow runs jobs
 
 def consider (e : Env) (st : State) (repo : Repo) (p : Pull) : M Unit := do
   if p.baseRef != "main" then return
   if approved e.me p.headSha (← e.forge.reviews repo p.number) then return
-  let state ← ciOf e repo p.headSha
+  let state ← ciFor e repo p.headSha
   let seen ← st.seen.get
   if seen.lookup (repo, p.number) != some (p.headSha, state) then
     st.seen.set (((repo, p.number), p.headSha, state) :: seen.filter (·.1 != (repo, p.number)))
@@ -159,7 +160,7 @@ structure Plan where
   version : Version
   reason : String
   changelog : Option String
-  ci : Ci
+  ci : CiState
 
 def Plan.json (p : Plan) : Json :=
   Json.mkObj [("repo", toJson p.repo), ("sha", toJson p.sha), ("previous", toJson p.previous),
@@ -181,7 +182,7 @@ def plan (e : Env) (repo : Repo) : M (Except String Plan) := do
   let version := next pv (old.getD "") lock
   let changelog := (← e.forge.file repo "CHANGELOG.md" main.sha).bind (changelogEntry · version)
   return .ok { repo, sha := main.sha, previous := prev.map (·.1.name), version,
-               reason := reason pv (old.getD "") lock, changelog, ci := ← ciOf e repo main.sha }
+               reason := reason pv (old.getD "") lock, changelog, ci := ← ciFor e repo main.sha }
 
 structure Released where
   plan : Plan

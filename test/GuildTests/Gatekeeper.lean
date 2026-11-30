@@ -18,15 +18,14 @@ open Guild Guild.Forge Guild.Gatekeeper Guild.Version GuildTests.Contract Json P
 
 /-! ## Theorems -/
 
-/-- It approves only on the CI workflow's run, and only when every run for the commit succeeded. -/
-theorem ci_success (w : String) (rs : List Run) (h : ci w rs = .success) :
-    rs.any (·.workflow == w) = true ∧ rs.all (·.status == .success) = true := by
+/-- It approves only when the CI workflow ran, and only on CI's result for the commit. -/
+theorem ci_success (w : String) (rs : List Run) (js : List JobRun) (h : ci w rs js = .success) :
+    rs.any (·.workflow == w) = true ∧ ciOf js = .success := by
   unfold ci at h
   split at h
   · cases h
-  · split at h
-    · simp_all
-    · split at h <;> cases h
+  · refine ⟨?_, h⟩
+    rename_i hc; revert hc; cases rs.any (·.workflow == w) <;> simp
 
 theorem targets_other (org : String) (h : Hook) (o : h.owner.toLower != org.toLower) :
     targets org h = [] := by
@@ -253,6 +252,13 @@ def releaseCases : List (String × (System.FilePath → T Unit)) :=
       discard <| lift ((w.as "owner").commit "lib" k)
       let .error m ← lift (release w.env w.st "lib" "note" [] false) | throw "released with failing CI"
       ensure ((m.splitOn "CI run").length > 1) m),
+   ("a fast-forward's failed pull request run, passed since as a push, doesn't hold the release", fun dir => do
+      let w ← world 3 dir
+      let some main ← lift (w.env.forge.branch "lib" "main") | throw "no main"
+      lift (Fake.failedPullRuns w.ref "lib" main.sha)
+      match ← lift (release w.env w.st "lib" "note" [] false) with
+      | .ok _ => pure ()
+      | .error m => throw m),
    ("without a CHANGELOG entry it says which headings there are", fun dir => do
       let w ← world 3 dir
       let k : NewCommit :=

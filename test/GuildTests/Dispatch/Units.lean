@@ -146,6 +146,14 @@ def releases : List (String × (T → Check)) := [
     setUp t
     t.status core mainSha .failure
     same (← release t) (some ("main failing", ["core"]))),
+  ("a fast-forward's failed pull request run, passed since as a push, leaves main passing", fun t => do
+    setUp t
+    let st (context : String) (state : StatusState) (ago : Nat) : ExceptT String IO (String × Status) := do
+      return (mainSha, { context, state, updatedAt := ← t.at ago })
+    let statuses ← [st "checks / tested (pull_request)" .success 400, st "checks / tested (push)" .success 300,
+      st "checks / build (pull_request)" .failure 200, st "checks / build (push)" .success 100].mapM id
+    t.repo core fun r => { r with statuses := statuses ++ r.statuses.filter (·.1 != mainSha) }
+    same (← release t) (some ("up to date", []))),
   ("up to date", fun t => do
     setUp t
     same (← release t) (some ("up to date", []))),

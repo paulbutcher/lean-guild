@@ -75,13 +75,6 @@ def liftM' (x : M α) : Out α := ExceptT.lift x
 
 /-! ## CI -/
 
-/-- CI for a commit, from all its runs. -/
-def ciState (runs : List Run) : Ci :=
-  if runs.isEmpty then .none
-  else if runs.any (fun r => [RunStatus.failure, .cancelled, .skipped, .blocked].contains r.status) then .failure
-  else if runs.all (·.status == .success) then .success
-  else .running
-
 def Cli.headOf (c : Cli) (repo : Repo) (target : Option Nat) : Out String := do
   match target with
   | none =>
@@ -91,9 +84,9 @@ def Cli.headOf (c : Cli) (repo : Repo) (target : Option Nat) : Out String := do
     let some p ← liftM' (c.forge.pull repo n) | refuse s!"{repo}#{n} isn't a pull request"
     return p.headSha
 
-def Cli.ci (c : Cli) (repo : Repo) (target : Option Nat) : Out (String × Ci) := do
+def Cli.ci (c : Cli) (repo : Repo) (target : Option Nat) : Out (String × CiState) := do
   let sha ← c.headOf repo target
-  return (sha, ciState (← liftM' (c.forge.runs repo sha)))
+  return (sha, ciOf (← liftM' (c.forge.jobRuns repo sha)).2)
 
 def times (n : Nat) : String := if n == 1 then "once" else if n == 2 then "twice" else s!"{n} times"
 
@@ -134,6 +127,8 @@ def Cli.ciLogs (c : Cli) (repo : Repo) (target : Option Nat) (everything : Bool)
 the forge, are within the limit. -/
 def Cli.rerun (c : Cli) (repo : Repo) (target : Option Nat) : Out String := do
   let sha ← c.headOf repo target
+  if ciOf (← liftM' (c.forge.jobRuns repo sha)).2 == .success then
+    refuse s!"CI passes on {sha.take 12}: the newest run of each job succeeded, so nothing needs running again"
   let some run := (← liftM' (c.forge.runs repo sha)).head? | refuse s!"no CI run for {sha.take 12} in {repo}"
   unless run.status == .failure || run.status == .cancelled do
     refuse s!"run {run.id} for {sha.take 12} is {run.status.name}: only a failed run is run again"

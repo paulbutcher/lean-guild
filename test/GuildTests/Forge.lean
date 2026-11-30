@@ -27,6 +27,45 @@ theorem fold_unreserved (l : List Char) (acc : String) (h : l.all unreserved = t
     apply String.ext
     simp
 
+
+/-! ## CI's result for a commit -/
+
+theorem newest_all_pass (rs : List JobRun) (h : newestRuns rs ≠ [])
+    (pass : ∀ r ∈ newestRuns rs, r.status = .success ∨ r.status = .skipped) : ciOf rs = .success := by
+  have none_fail : (newestRuns rs).any (fun r => [RunStatus.failure, .cancelled, .blocked].contains r.status) = false := by
+    rw [List.any_eq_false]
+    intro r hr
+    rcases pass r hr with e | e <;> simp only [e] <;> decide
+  have all_pass : (newestRuns rs).all (fun r => r.status == .success || r.status == .skipped) = true := by
+    rw [List.all_eq_true]
+    intro r hr
+    rcases pass r hr with e | e <;> simp only [e] <;> decide
+  unfold ciOf
+  rw [ite_eq_right (by simpa [List.isEmpty_iff] using h), ite_eq_right (by simp only [none_fail]; decide), ite_eq_left all_pass]
+
+/-- Runs of three jobs, each `(job, status)`, listed oldest first. -/
+def runsOf (spec : List (Nat × Nat)) : List JobRun :=
+  let statuses := [RunStatus.success, .failure, .running, .skipped, .cancelled]
+  (spec.zipIdx).map fun ((j, s), i) =>
+    { job := s!"checks / job{j % 3}", at_ := s!"2026-01-01T00:{toString (1000 + i)}Z",
+      status := statuses.getD (s % statuses.length) .success }
+
+/-- Only the newest run of each job counts: dropping the runs it supersedes, or listing the runs in
+another order, changes nothing. A proof needs the invariant of `newestRuns`'s fold, that it holds the
+newest run of each job seen so far, and `String`'s order as a strict total order. -/
+def onlyNewestCounts (spec : List (Nat × Nat)) : Bool :=
+  let rs := runsOf spec
+  let newest := rs.filter fun r => !rs.any fun o => o.job == r.job && r.at_ < o.at_
+  ciOf rs == ciOf newest && ciOf rs == ciOf rs.reverse
+
+/-- The gpu case: a pull request's failed build, then a fast-forward, then the push's passing one. -/
+def fastForwardPasses : Bool :=
+  let s (context : String) (state : StatusState) (at_ : String) : Status := { context, state, updatedAt := at_ }
+  ciOf ([s "checks / tested (pull_request)" .success "2026-11-29T16:24:45Z",
+          s "checks / tested (push)" .success "2026-11-29T16:26:05Z",
+          s "checks / build (pull_request)" .failure "2026-11-29T16:50:43Z",
+          s "checks / build (push)" .success "2026-11-29T19:56:19Z"].map (·.jobRun)) == .success
+
 /-- A name or a ref that needs no escaping reaches the forge as it is. -/
 theorem encode_unreserved (s : String) (h : s.toList.all unreserved = true) : encode s = s := by
   unfold encode
@@ -42,8 +81,15 @@ def safe (s : String) : Bool :=
 
 def check : IO Bool := do
   let r ← Fuel.checkIO (∀ s : String, safe s = true) { numInst := 2000 }
-  match r with
-  | .success _ => IO.println "PASS: percent-encoding leaves nothing that ends a value"; return true
-  | _ => IO.println s!"FAIL: percent-encoding left a character that ends a value: {r}"; return false
+  let encoded := r matches .success _
+  IO.println (if encoded then "PASS: percent-encoding leaves nothing that ends a value"
+    else s!"FAIL: percent-encoding left a character that ends a value: {r}")
+  let r ← Fuel.checkIO (∀ spec : List (Nat × Nat), onlyNewestCounts spec = true) { numInst := 2000 }
+  let newest := r matches .success _
+  IO.println (if newest then "PASS: only the newest run of each job decides a commit's CI"
+    else s!"FAIL: an older run of a job changed a commit's CI: {r}")
+  IO.println (if fastForwardPasses then "PASS: a pull request's failed run, superseded by the push's, leaves the commit passing"
+    else "FAIL: a pull request's failed run, superseded by the push's, still fails the commit")
+  return encoded && newest && fastForwardPasses
 
 end GuildTests.Forge

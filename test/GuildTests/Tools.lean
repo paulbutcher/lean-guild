@@ -83,7 +83,15 @@ def cases : List (String × T Unit) :=
       let w ← world
       let n ← pullWith w "fine" passing
       let .error m ← out ((cli w "owner").rerun "lib" (some n)) | throw "a passing run was run again"
-      ensure (has m "only a failed run") m),
+      ensure (has m "CI passes") m),
+   ("forge ci: a fast-forward's failed pull request run, passed since as a push, leaves main passing", do
+      let w ← world
+      let some main ← lift ((w.as "owner").branch "lib" "main") | throw "no main"
+      lift (Fake.failedPullRuns w.ref "lib" main.sha)
+      let .ok (line, ok) ← out ((cli w "owner").ciReport "lib" none) | throw "ci failed"
+      ensure (ok && line.startsWith "success") line
+      let .error m ← out ((cli w "owner").rerun "lib" none) | throw "a passing commit was run again"
+      ensure (has m "CI passes") m),
    ("forge review: approves without open findings, asks for changes with them", do
       let w ← world
       let n ← pullWith w "reviewed" passing

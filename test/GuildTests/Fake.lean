@@ -427,6 +427,18 @@ def setStatus (ref : IO.Ref World) (repo : Repo) (sha context : String) (state :
       r.statuses.filter fun (s, st) => !(s == sha && st.context == context) }
     setRepo (← fireScheduled r sha time)
 
+/-- A failed `pull_request` run of each workflow `sha` ran, older than its runs: what a fast-forward
+merge of a pull request whose run failed leaves on the base's head. -/
+def failedPullRuns (ref : IO.Ref World) (repo : Repo) (sha : String) : M Unit :=
+  run ref do
+    let r ← repoOf repo
+    let mut runs := r.runs
+    for p in r.runs.filter (·.run.sha == sha) do
+      let id ← fresh
+      runs := runs.push { run := { p.run with id, status := .failure, event := "pull_request", created := stamp 0 },
+                          jobs := ← p.jobs.mapM fun j => do return { j with id := ← fresh, status := .failure, attempt := 1 } }
+    setRepo { r with runs }
+
 def protect (ref : IO.Ref World) (repo : Repo) (p : Protection) : M Unit :=
   run ref do setRepo { ← repoOf repo with protection := some p }
 
