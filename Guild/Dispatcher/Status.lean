@@ -223,7 +223,17 @@ def status : D Json := do
   let mut agents : List (String × Json) := []
   for a in e.agents do
     let pending ← q "SELECT description, created, not_before FROM triggers WHERE agent=? AND run_id IS NULL ORDER BY created" [a.name]
+    let held ← q "SELECT reason, started FROM holds WHERE agent=? AND ended IS NULL" [a.name]
+    let waiting := match ← waitFor a.name with
+      | .none => Json.null
+      | .due => Json.mkObj [("reason", toJson "due"), ("detail", toJson "its runner claims it when it next calls in"),
+          ("since", .null)]
+      | .held r d => Json.mkObj [("reason", toJson r), ("detail", toJson d),
+          ("since", match held[0]? with
+            | some h => if h.str "reason" == r then isoOrNull (h.get "started") else .null
+            | none => .null)]
     agents := agents ++ [(a.name, Json.mkObj [
+      ("waiting", waiting),
       ("state", toJson (← agentState a.name)), ("runs_today", toJson (← runsToday a.name)),
       ("cap", toJson (e.capOf a.name)), ("spend_today", valJson (.real (← spendToday a.name))),
       ("spend_cap", match e.bounds.maxSpendPerDay with | some c => toJson c | none => .null),

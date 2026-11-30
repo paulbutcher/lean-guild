@@ -265,6 +265,10 @@ def agentView (now : Float) (st : Status) (ag : Agent) : Node .flow :=
   let owed := st.obligations.filter (·.agent == ag.name)
   section_
     (([h2 [ag.name, " ", agentBadge ag.state]] : List (Node .flow)) ++
+     (match ag.waiting with
+      | some w => [p (([s!"Queued work waits: {w.reason}, {w.detail}"] : List (Node .phrasing)) ++
+          (match w.since with | some s => [(" (since " : Node .phrasing), at_ now s, ")"] | none => []))]
+      | none => []) ++
      counted h3_ "Queued" ag.pending.length
        [grid ["Work", "Since", "Not before"] (ag.pending.map fun w =>
          row [wide [w.trigger], cell [at_ now w.since], cell [match w.after with | some t => at_ now t | none => "-"]])] ++
@@ -279,8 +283,9 @@ def agentView (now : Float) (st : Status) (ag : Agent) : Node .flow :=
 def agentsView (now : Float) (st : Status) : List (Node .flow) :=
   let current (ag : Agent) := st.runs.find? fun r => r.agent == ag.name && r.ended.isNone
   ([h1 ["Agents"],
-   grid ["Agent", "State", "Runs today", "Spend today", "Queued", "Owed", ""] (st.agents.map fun ag =>
+   grid ["Agent", "State", "Waiting", "Runs today", "Spend today", "Queued", "Owed", ""] (st.agents.map fun ag =>
      row [cell [a { href := s!"#agent-{ag.name}" } [ag.name]], cell [agentBadge ag.state],
+          cell [(ag.waiting.map (·.reason)).getD "-"],
           num s!"{ag.runsToday} / {ag.cap}",
           num (money ag.spendToday ++ (match ag.spendCap with | some c => s!" / ${c}" | none => "")),
           num (toString ag.pending.length),

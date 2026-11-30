@@ -41,7 +41,9 @@ def queue (o : Owed) (seed := false) : D Unit := do
         discard <| q "INSERT INTO triggers (agent, key, description, created, run_id) VALUES (?,?,?,?,-1)"
           [o.agent, o.key, o.description, t]
     return
-  if o.quiet && (← busy o.agent) then return
+  if o.quiet && (← busy o.agent) then
+    noteQuiet o.agent "skipped while busy" o.key o.description
+    return
   discard <| addTrigger o.agent o.key o.description (once := true) (notBefore := o.notBefore)
 
 /-- Record the units a unit waits on, for the loops a Blocked-by: line may close. -/

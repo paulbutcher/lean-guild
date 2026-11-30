@@ -269,6 +269,22 @@ def activity (after : Float) (limit : Nat) : D Json := do
   for n in ← q "SELECT * FROM notices WHERE at>? ORDER BY id DESC LIMIT ?" [after, limit] do
     let where_ := match n.nat? "number" with | some k => if k > 0 then s!"{n.str "repo"}#{k}" else n.str "repo" | none => n.str "repo"
     out := entry s!"n{n.nat "id"}" (n.real "at") "kit" s!"notice for you ({n.str "kind"}): {where_}" :: out
+  for h in ← q "SELECT * FROM holds WHERE started>? OR ended>? ORDER BY id DESC LIMIT ?" [after, after, limit] do
+    let what := s!"{h.str "reason"}, {h.str "detail"}"
+    if h.real "started" > after then
+      out := entry s!"h{h.nat "id"}s" (h.real "started") (h.str "agent") s!"queued work held: {what}" :: out
+    if let some ended := h.real? "ended" then
+      if ended > after then
+        out := entry s!"h{h.nat "id"}e" ended (h.str "agent") s!"queued work no longer held: {h.str "reason"}" :: out
+  for c in ← q "SELECT * FROM control_states WHERE started>? OR ended>? ORDER BY id DESC LIMIT ?" [after, after, limit] do
+    let what := if c.str "agent" == "" then s!"the kit is {c.str "state"}" else s!"{c.str "agent"} is {c.str "state"}"
+    if c.real "started" > after then
+      out := entry s!"c{c.nat "id"}s" (c.real "started") "kit" what :: out
+    if let some ended := c.real? "ended" then
+      if ended > after then
+        out := entry s!"c{c.nat "id"}e" ended "kit" s!"{what} no longer" :: out
+  for r in ← q "SELECT * FROM quiet WHERE at>? ORDER BY id DESC LIMIT ?" [after, limit] do
+    out := entry s!"q{r.nat "id"}" (r.real "at") (r.str "agent") s!"{r.str "what"}: {r.str "subject"} ({r.str "detail"})" :: out
   let sorted := out.mergeSort (·.1 ≤ ·.1)
   return Json.arr ((sorted.drop (sorted.length - limit)).map (·.2)).toArray
 

@@ -55,6 +55,115 @@ def agentState (agent : String) : D String := do
   if (← capped agent).isSome then return "capped"
   return "idle"
 
+/-! ## Why queued work waits -/
+
+/-- What decides whether an agent's queued work starts. -/
+structure WaitInput where
+  agent : String
+  running : Bool
+  paused : Bool
+  draining : Bool
+  stopped : Bool
+  /-- Each queued trigger's creation, and its `not_before` if it has one. -/
+  queued : List (Float × Option Float)
+  /-- Why the agent is capped, with its count, if it is. -/
+  capped : Option String
+  /-- When its runner last called in, or 0 if it never has. -/
+  seen : Float
+  now : Float
+  debounce : Float
+  maxDelay : Float
+  runnerSilent : Float
+
+inductive Wait where
+  /-- Not waiting: a run is under way, or nothing is queued. -/
+  | none
+  /-- Due: its runner claims it when it next calls in. -/
+  | due
+  /-- Held, and why, with the value that decided it. -/
+  | held (reason detail : String)
+  deriving BEq, Repr
+
+/-- Why an agent's queued work hasn't started, in the order `due` tests it. -/
+def waitOf (w : WaitInput) : Wait :=
+  if w.running || w.queued.isEmpty then .none
+  else if w.paused then .held "paused" "control/paused"
+  else if w.draining then .held "draining" "control/draining"
+  else if w.stopped then .held "stopped" s!"control/stopped-{w.agent}"
+  else
+    let ready := (w.queued.filter fun (_, nb) => nb.all (· ≤ w.now)).map (·.1)
+    match ready.min?, ready.max? with
+    | some first, some last =>
+      match w.capped with
+      | some why => .held "cap" why
+      | none =>
+        if w.now - last < w.debounce && w.now - first < w.maxDelay then
+          .held "debounce" s!"the newest trigger at {Time.iso last}, so it starts by {Time.iso (min (last + w.debounce) (first + w.maxDelay))}"
+        else if w.seen == 0 then .held "runner silent" "its runner has never called in"
+        else if w.now - w.seen > w.runnerSilent then .held "runner silent" s!"its runner last called in at {Time.iso w.seen}"
+        else .due
+    | _, _ =>
+      let next := (w.queued.filterMap (·.2)).min?.getD w.now
+      .held "back-off" s!"every queued trigger waits, the first until {Time.iso next}"
+
+def Wait.hold : Wait → Option (String × String)
+  | .held r d => some (r, d)
+  | _ => Option.none
+
+def waitInput (agent : String) : D WaitInput := do
+  let e ← read
+  let queued ← q "SELECT created, not_before FROM triggers WHERE agent=? AND run_id IS NULL" [agent]
+  let capped ← match ← capped agent with
+    | some why => do
+      let n ← runsToday agent
+      pure (some s!"{why}, with {n} run{if n == 1 then "" else "s"} and {money (← spendToday agent)} spent today")
+    | none => pure none
+  return { agent, running := ← running agent, paused := ← paused, draining := ← draining,
+           stopped := ← stopped agent,
+           queued := queued.toList.map fun r => (r.real "created", r.real? "not_before"),
+           capped, seen := ← kvFloat s!"seen:{agent}", now := ← now,
+           debounce := e.timings.debounce, maxDelay := e.timings.maxDelay,
+           runnerSilent := e.timings.runnerSilent }
+
+def waitFor (agent : String) : D Wait := do return waitOf (← waitInput agent)
+
+/-- Record why an agent's queued work waits, as intervals: one opens when a reason first holds the
+work and closes when it starts, when nothing is left queued, or when the reason changes. A runner
+asks every few seconds, so each refusal is not recorded. -/
+def noteHold (agent : String) (h : Option (String × String)) : D Unit := do
+  let t ← now
+  (← db).atomically fun q => do
+    if let some o := (← q "SELECT id, reason FROM holds WHERE agent=? AND ended IS NULL" [agent])[0]? then
+      if h.any (·.1 == o.str "reason") then return
+      discard <| q "UPDATE holds SET ended=? WHERE id=?" [t, o.get "id"]
+    if let some (reason, detail) := h then
+      discard <| q "INSERT INTO holds (agent, reason, detail, started) VALUES (?,?,?,?)" [agent, reason, detail, t]
+
+/-- Record pause, drain and each stopped agent as intervals, as `control/` has them now, whoever
+changed it. -/
+def noteControl : D Unit := do
+  let e ← read
+  let t ← now
+  let mut current : List (String × String) := []
+  if ← paused then current := current ++ [("paused", "")]
+  if ← draining then current := current ++ [("draining", "")]
+  for a in e.agents do
+    if ← stopped a.name then current := current ++ [("stopped", a.name)]
+  let cur := current
+  (← db).atomically fun q => do
+    let open_ ← q "SELECT id, state, agent FROM control_states WHERE ended IS NULL" []
+    for r in open_ do
+      unless cur.contains (r.str "state", r.str "agent") do
+        discard <| q "UPDATE control_states SET ended=? WHERE id=?" [t, r.get "id"]
+    for (s, a) in cur do
+      unless open_.any fun r => r.str "state" == s && r.str "agent" == a do
+        discard <| q "INSERT INTO control_states (state, agent, started) VALUES (?,?,?)" [s, a, t]
+
+/-- Every few seconds, so that a hold is recorded even while no runner asks. -/
+def noteHolds : D Unit := do
+  for a in (← read).agents do noteHold a.name (← waitFor a.name).hold
+  noteControl
+
 /-- The `repo#n` a trigger's key names, if it names one: `<kind>:<repo>#<n>` then `:` or the end. -/
 def itemOf (key : String) : Option String := do
   let parts := key.splitOn ":"
@@ -91,29 +200,30 @@ structure Claim where
 
 def Claim.json (c : Claim) : Json := Json.mkObj [("run", toJson c.run), ("triggers", toJson c.triggers)]
 
-/-- Whether the agent's work is due; with `grant`, the run is started and returned, its priority
-work first. -/
+/-- Whether the agent's work is due, as `waitOf` decides, recording why when it isn't; with
+`grant`, the run is started and returned, its priority work first. -/
 def due (agent : String) (grant := false) (prio : List String × List String := ([], [])) : D (Option Claim) := do
   let e ← read
-  if ← running agent then return none
-  if (← paused) || (← draining) || (← stopped agent) then return none
   let t ← now
+  -- Its runner is the one asking.
+  let w := waitOf { (← waitInput agent) with seen := t }
+  if let .held "cap" _ := w then
+    if let some why ← capped agent then
+      let day ← today
+      let rows ← q "SELECT description FROM triggers WHERE agent=? AND run_id IS NULL ORDER BY created" [agent]
+      let waiting := "\n".intercalate ((rows.toList.map (·.str "description")).eraseDups.map ("- " ++ ·))
+      notifyAgent agent s!"cap:{agent}:{day}" "cap" s!"{agent} reached {why} ({day})" [
+        ("Question", s!"`{agent}` reached {why} at {Time.iso t}, with {rows.size} trigger(s) waiting. Should it carry on today?"),
+        ("Options", s!"- Raise `{e.capSetting agent}` (or `maxSpendPerDay`) in the project's bounds, and rebuild and restart the kit: the waiting work starts within a minute.\n- Leave it: the waiting work starts after midnight UTC."),
+        ("Recommendation", "Leave it unless the waiting work is urgent. If caps are reached most days, raise them."),
+        ("If you say go ahead", "Nothing changes: the waiting work starts after midnight UTC. Close this issue."),
+        ("Blocked on this", s!"`{agent}`'s waiting work:\n{waiting}")]
+  if w != .due then
+    noteHold agent w.hold
+    return none
+  if !grant then return some { run := 0, triggers := [] }
   let rows ← q "SELECT id, key, description, created FROM triggers WHERE agent=? AND run_id IS NULL
     AND (not_before IS NULL OR not_before<=?) ORDER BY created" [agent, t]
-  let some first := rows[0]? | return none
-  let some last := rows.back? | return none
-  if let some why ← capped agent then
-    let day ← today
-    let waiting := "\n".intercalate ((rows.toList.map (·.str "description")).eraseDups.map ("- " ++ ·))
-    notifyAgent agent s!"cap:{agent}:{day}" "cap" s!"{agent} reached {why} ({day})" [
-      ("Question", s!"`{agent}` reached {why} at {Time.iso t}, with {rows.size} trigger(s) waiting. Should it carry on today?"),
-      ("Options", s!"- Raise `{e.capSetting agent}` (or `maxSpendPerDay`) in the project's bounds, and rebuild and restart the kit: the waiting work starts within a minute.\n- Leave it: the waiting work starts after midnight UTC."),
-      ("Recommendation", "Leave it unless the waiting work is urgent. If caps are reached most days, raise them."),
-      ("If you say go ahead", "Nothing changes: the waiting work starts after midnight UTC. Close this issue."),
-      ("Blocked on this", s!"`{agent}`'s waiting work:\n{waiting}")]
-    return none
-  if t - last.real "created" < e.timings.debounce && t - first.real "created" < e.timings.maxDelay then return none
-  if !grant then return some { run := 0, triggers := [] }
   let (hot, mine) := prio
   let firsts := (rows.toList.filter fun r => (itemOf (r.str "key")).any hot.contains).map
     fun r => s!"priority: {r.str "description"}"
@@ -130,6 +240,7 @@ def due (agent : String) (grant := false) (prio : List String × List String := 
     for row in rows do discard <| q "UPDATE triggers SET run_id=?, env_held=0 WHERE id=?" [id, row.get "id"]
     return some id
   let some id := runId | return none
+  noteHold agent none
   log s!"{agent} claimed run {id}: {", ".intercalate descs}"
   return some { run := id, triggers := descs }
 
@@ -169,8 +280,10 @@ def undoClaim (runId : Nat) (why : String) : D Unit := do
 
 def abandonUnstarted : D Unit := do
   let e ← read
-  for r in ← q "SELECT id FROM runs WHERE started IS NULL AND ended IS NULL AND claimed<?" [(← now) - e.timings.claimStart] do
-    undoClaim (r.nat "id") s!"no runner started it within {(e.timings.claimStart / 60).floor.toUInt64} minutes of its claim"
+  for r in ← q "SELECT id, agent FROM runs WHERE started IS NULL AND ended IS NULL AND claimed<?" [(← now) - e.timings.claimStart] do
+    let why := s!"no runner started it within {(e.timings.claimStart / 60).floor.toUInt64} minutes of its claim"
+    undoClaim (r.nat "id") why
+    noteQuiet (r.str "agent") "abandoned" s!"run {r.nat "id"}" why
 
 /-- Queue a failed run's work again after a delay, up to `retries` times; then put it to the human.
 Whether it was queued again. -/

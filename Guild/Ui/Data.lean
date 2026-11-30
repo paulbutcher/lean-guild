@@ -35,9 +35,15 @@ structure Pending where
   since : String
   after : Option String
 
+structure Waiting where
+  reason : String
+  detail : String
+  since : Option String
+
 structure Agent where
   name : String
   state : String
+  waiting : Option Waiting
   runsToday : Nat
   cap : Nat
   spendToday : Float
@@ -121,7 +127,11 @@ structure Status where
 def Status.ofJson (j : Json) : Status :=
   let agents := match j.getObjVal? "agents" with
     | .ok (.obj fields) => fields.toList.map fun (name, a) =>
-      { name, state := field a "state" "", runsToday := field a "runs_today" 0, cap := field a "cap" 0,
+      { name, state := field a "state" "",
+        waiting := match a.getObjVal? "waiting" with
+          | .ok w@(.obj _) => some { reason := field w "reason" "", detail := field w "detail" "", since := field? w "since" }
+          | _ => none,
+        runsToday := field a "runs_today" 0, cap := field a "cap" 0,
         spendToday := field a "spend_today" 0, spendCap := field? a "spend_cap",
         pending := (list a "pending").map fun p =>
           { trigger := field p "trigger" "", since := field p "since" "", after := field? p "after" } }

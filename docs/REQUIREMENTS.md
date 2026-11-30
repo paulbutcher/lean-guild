@@ -59,6 +59,7 @@ The guild is a kit that runs a team of Claude Code agents on a Lean project thro
 | Paused, draining, an agent stopped, a run asked to stop | `Guild.Control`: files in `control/` | the dispatcher's claims and `agentState`; the gatekeeper; the runner; the UI |
 | Drained | `drained`: draining with nothing under way | `drained`; the summary; the kit page |
 | A unit's run budget | `Budget`, over the runs in the ledger | the budget notice |
+| Why an agent's queued work hasn't started | `waitOf`: a run under way, `control/`, a back-off, the cap, the debounce, or a silent runner, with the value that decided it | `holds`, intervals kept by `noteHold` at every claim and every few seconds, beside `control_states` and the `quiet` decisions; the status JSON's `waiting`; the agents page; activity |
 
 ## Facts and wakes
 

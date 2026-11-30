@@ -20,7 +20,7 @@ public import RoutingStd
 
 Every minute it closes runs no runner started, moves obligations on, checks CI where a webhook
 marked it, and checks for a quiet kit; every `reconcile` seconds it sweeps; every few seconds it
-evaluates the units whose timers have run out. -/
+evaluates the units whose timers have run out, and records why queued work waits. -/
 
 @[expose] public section
 

@@ -72,6 +72,14 @@ CREATE TABLE IF NOT EXISTS obligations (
 CREATE UNIQUE INDEX IF NOT EXISTS obligations_key ON obligations (unit, agent, what);
 CREATE TABLE IF NOT EXISTS waits (unit TEXT, on_unit TEXT);
 CREATE INDEX IF NOT EXISTS waits_unit ON waits (unit);
+CREATE TABLE IF NOT EXISTS holds (
+  id INTEGER PRIMARY KEY, agent TEXT, reason TEXT, detail TEXT, started REAL, ended REAL);
+CREATE INDEX IF NOT EXISTS holds_open ON holds (agent, ended);
+CREATE TABLE IF NOT EXISTS control_states (
+  id INTEGER PRIMARY KEY, state TEXT, agent TEXT, started REAL, ended REAL);
+CREATE TABLE IF NOT EXISTS quiet (
+  id INTEGER PRIMARY KEY, at REAL, agent TEXT, what TEXT, subject TEXT, detail TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS quiet_once ON quiet (agent, what, subject);
 "
 
 /-- Columns added since the tables were first made, the reference's and then the guild's own. -/
@@ -135,6 +143,12 @@ def addNotice (key kind : String) (repo : Option String) (number : Option Nat) (
     discard <| q "INSERT INTO notices (at, key, kind, repo, number, text, posted) VALUES (?,?,?,?,?,?,0)"
       [t, key, kind, Val.opt repo, Val.opt number, text]
     return true
+
+/-- A decision the dispatcher makes without being asked, such as a quiet trigger skipped or a claim
+abandoned, recorded once per agent, kind and subject. -/
+def noteQuiet (agent what subject detail : String) : D Unit := do
+  exec "INSERT OR IGNORE INTO quiet (at, agent, what, subject, detail) VALUES (?,?,?,?,?)"
+    [← now, agent, what, subject, detail]
 
 /-- A run under way: the agent could still push. -/
 def mayPush (agent : String) : D Bool := do

@@ -82,6 +82,7 @@ def serve : IO UInt32 := do
   log s!"listening on :{port}; agents: {", ".intercalate config.agentNames}"
   discard <| IO.asTask (every e 60 "the idler" idler)
   discard <| IO.asTask (every e 5 "rechecking timers" rechecker)
+  discard <| IO.asTask (every e 5 "noting why queued work waits" noteHolds)
   -- Until a sweep has gone through, as when the forge started after the dispatcher, try again
   -- every minute rather than waiting the whole interval, since webhooks wait on it.
   repeat
