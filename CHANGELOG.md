@@ -3,6 +3,8 @@
 ## v0.15.0
 
 - The ledger records why an agent's queued work hasn't started, as intervals with the value that decided each (pause, drain, a stopped agent, a back-off, the cap, the debounce or a silent runner), beside pause, drain and stops and the quiet decisions, and the status, agents page and activity show them.
+- While the owner's pull request fixing `CHANGELOG.md` is merging, a release's missing or wrong entry waits on that pull request rather than waking the owner again.
+- The dispatcher reads `CHANGELOG.md`'s newest heading for `main`'s current commit, so it no longer acts for a minute on the heading a merge replaced.
 
 ## v0.14.1
 
