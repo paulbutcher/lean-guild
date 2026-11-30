@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.14.1
+
+- A commit's CI result is the newest run of each job, whatever event made it, so a pull request's failed run no longer keeps `main` failing after a fast-forward merge whose push build passed; the dispatcher, `forge ci` and the gatekeeper share the one definition.
+
 ## v0.14.0
 
 - A merge fast-forwards `main` to the pull request's head, and CI skips the build on a push whose head already passed as a pull request's; existing repositories take the new settings and workflow through `scripts/setup-repo.sh`.
