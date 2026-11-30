@@ -228,6 +228,7 @@ services:
       IDLE_SECONDS: ${IDLE_SECONDS:-1200}
       CLAIM_START_SECONDS: ${CLAIM_START_SECONDS:-900}
       ITEM_CACHE_SECONDS: ${ITEM_CACHE_SECONDS:-3600}
+      DISPATCHER_WATCHDOG_SECONDS: ${DISPATCHER_WATCHDOG_SECONDS:-30}
     volumes:
       - ${STATE_DIR:-.}/secrets/dispatcher:/run/secrets/dispatcher:ro
       - ${STATE_DIR:-.}/secrets/runner-keys:/run/secrets/runner-keys:ro
@@ -236,6 +237,12 @@ services:
       - dispatcher-state:/state
       # Run logs, which the web UI shows through it: the UI itself mounts no archive.
       - run-archive:/var/lib/guild/archive:ro
+    # Shows a dispatcher that has stopped answering as unhealthy; its own watchdog restarts it.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
 
   # The ledger, owned by the dispatcher's user before it starts. The reference's dispatcher runs as
   # uid 1000 whatever the host's is, so after a switch its files are not this dispatcher's.

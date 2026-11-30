@@ -44,6 +44,22 @@ A project builds a kit executable from its configuration and text (`def main := 
 
 - Drain the guild, and while it is still up run `scripts/switch-back.sh`: it lists each open item the reference would find blocked on more than the guild does, since the reference reads every `Blocked-by:` line where the guild reads the newest comment's. Edit the lines it names out, run it again until it lists nothing, then stop the guild, run `scripts/switch-back.sh --hand-back` to give the ledger to the reference's dispatcher, which runs as uid 1000 whatever the host's is, and start the reference.
 
+## A dispatcher that stops answering
+
+- Docker reports the dispatcher `unhealthy` once `/healthz` has gone unanswered for about 90 seconds, and the web UI says it isn't answering rather than hanging.
+- Its own watchdog asks `/healthz` every `DISPATCHER_WATCHDOG_SECONDS` (30); after three answers missed in a row it logs every thread's name, state and wait, and exits, for Docker to start it again. `docker compose logs dispatcher` keeps what it logged.
+- To catch a hang with a debugger instead, set `DISPATCHER_WATCHDOG_SECONDS=0` and run `scripts/up.sh`, then, once it hangs, run the following from the kit's checkout, with the deployment's `COMPOSE_PROJECT_NAME`. gdb can't open the dispatcher's files across containers, so it is given the binary and its curl library, and takes the C library from its own image, the same Debian.
+
+      c=$(docker ps -q --filter "name=${COMPOSE_PROJECT_NAME:-guild}-dispatcher")
+      mkdir -p /tmp/dispatcher-debug
+      docker cp "$c:/usr/local/bin/guild-dispatcher" /tmp/dispatcher-debug/
+      docker cp "$c:/usr/local/lib/libleancurl_shim.so" /tmp/dispatcher-debug/
+      docker run --rm --pid="container:$c" --cap-add SYS_PTRACE -v /tmp/dispatcher-debug:/dbg debian:trixie-slim sh -c \
+        'apt-get update -qq && apt-get install -y -qq gdb >/dev/null && gdb -batch -iex "set sysroot /" -iex "set solib-search-path /dbg" -ex "thread apply all bt" /dbg/guild-dispatcher 1' \
+        > dispatcher-backtrace.txt
+
+  Then restart it (`docker restart "$c"`), set the watchdog back, and keep `dispatcher-backtrace.txt` with the log.
+
 ## Scripts
 
 - `scripts/up.sh` builds the images up to the configuration's top layer (Lasm if it has it, else Lean) and the kit's own executables, and starts the kit; `scripts/down.sh` stops it.

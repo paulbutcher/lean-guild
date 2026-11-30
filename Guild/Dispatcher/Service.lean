@@ -128,7 +128,7 @@ def onHook (e : Env) (keys : Keys) (req : Request Body.Stream) : ContextAsync (R
   -- Reviews arrive as pull_request events typed by verdict; a review request is a pull_request
   -- event of its own. Handled after the answer, since handling may call the forge, which waits.
   let review := eventType.startsWith "pull_request_review" && eventType != "pull_request_review_request"
-  discard <| IO.asTask do
+  discard <| IO.asTask (prio := .dedicated) do
     try (handle (if review then eventType else event) payload).run e
     catch err => e.log s!"error handling a {eventType} event: {err}"
   reply .ok (Json.mkObj [])

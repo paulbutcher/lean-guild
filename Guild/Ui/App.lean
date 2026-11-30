@@ -42,13 +42,15 @@ def readKey (path : System.FilePath) : IO String := do
   try return (← IO.FS.readFile path).trimAscii.toString
   catch _ => return ""
 
-/-- A request to the dispatcher, and its answer's JSON. -/
+/-- A request to the dispatcher, and its answer's JSON. A page's read gives up sooner than an action,
+some of which take a while, so that a dispatcher that has stopped answering is said to have. -/
 def Env.call (u : Env) (method : Leancurl.Method) (path : String) (admin := false) : IO Json := do
   let key ← readKey u.adminKey
   let auth := if admin then [("Authorization", s!"Bearer {key}")] else []
   let req : Leancurl.Request :=
     { url := u.dispatcher ++ path, method, headers := auth ++ [("Content-Type", "application/json")],
-      body := if method == .get then none else some "{}".toUTF8, timeoutMs := some 60000 }
+      body := if method == .get then none else some "{}".toUTF8,
+      timeoutMs := some (if method == .get then 10000 else 60000) }
   match ← Leancurl.Curl.send req with
   | .error e => throw (IO.userError s!"the dispatcher didn't answer {path}: {e.message}")
   | .ok r =>
@@ -88,9 +90,18 @@ asks for JSON. -/
 def page (u : Env) (which : Page) (path : String) (req : Request Body.Stream)
     (draw : Json → Float → IO (List (Html.Node .flow))) (admin := false)
     (refresh : Json → Option String := fun _ => some refreshEvery) : ContextAsync (Response Body.Any) := do
-  let j ← (u.call .get path (admin := admin) : IO Json)
+  let read : IO (Json × Json) := do
+    let j ← u.call .get path (admin := admin)
+    return (j, ← if path == "/status" then pure j else u.call .get "/status")
+  let (j, status) ← match ← (read.toBaseIO : IO _) with
+    | .ok r => pure r
+    | .error err =>
+      if wantsJson req then
+        return ← Response.withStatus .badGateway |>.json (Json.mkObj [("error", toJson (toString err))]).compress
+      -- Drawn again as any page is, so that it comes back by itself once the dispatcher does.
+      return ← Response.ok.html (layout which (token req) 0 [Html.h1 [which.title],
+        Html.p [Html.Node.text s!"The dispatcher isn't answering, so the kit's state can't be shown: {err}. If it lasts more than a few minutes, its watchdog should have restarted it; otherwise, restart it with `docker compose restart dispatcher`."]] (some refreshEvery))
   if wantsJson req then return ← Response.ok.json j.compress
-  let status ← if path == "/status" then pure j else (u.call .get "/status" : IO Json)
   let now ← (Guild.Dispatcher.Time.unixNow : IO Float)
   let unseen := ((Status.ofJson status).notices.filter (·.seen.isNone)).length
   -- What the last action did, shown once, on the page it came back to.

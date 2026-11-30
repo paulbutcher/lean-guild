@@ -11,7 +11,8 @@ import Guild.Dispatcher.Service
 The project's configuration is the kit's export, `CONFIG_FILE`. Its settings come from the
 environment: `FORGE_ORG`, `HUMAN_USER` and `FORGE_WEB_URL`, and optionally `FORGE_URL`,
 `DISPATCHER_ACCOUNT`, `GATEKEEPER_ACCOUNT`, `STATE_DIR`, `CONTROL_DIR`, `DISPATCHER_SECRETS`,
-`RUNNER_KEYS_DIR`, `PORT`, and the timings, by the reference's names. -/
+`RUNNER_KEYS_DIR`, `PORT`, `RUN_ARCHIVE`, `DISPATCHER_WATCHDOG_SECONDS`, and the timings, by the
+reference's names. -/
 
 open Guild Guild.Dispatcher Json
 
@@ -30,6 +31,32 @@ def log (m : String) : IO Unit := do
   err.putStrLn s!"dispatcher: {m}"
   err.flush
 
+
+/-- Each of the process's threads: its name, its state and what it waits in, from `/proc`, as a
+debugger can't always reach it in a container. -/
+def threads : IO (List String) := do
+  let read (p : System.FilePath) : IO String := do
+    try return (← IO.FS.readFile p).trimAscii.toString catch _ => return "?"
+  let tasks : List IO.FS.DirEntry ← try pure (← System.FilePath.readDir "/proc/self/task").toList catch _ => pure []
+  tasks.mapM fun d => do
+    let state := ((← read (d.path / "stat")).splitOn ") ").getD 1 "?" |>.take 1
+    return s!"{d.fileName} {← read (d.path / "comm")} {state} {← read (d.path / "wchan")}"
+
+/-- Asks the dispatcher's own `/healthz` every `every` seconds. After three answers missed in a row
+it logs every thread and exits, so that Docker's restart policy starts it again: a hung dispatcher
+otherwise stops the whole kit, quietly. `DISPATCHER_WATCHDOG_SECONDS=0` turns it off, to keep a
+hung dispatcher for a debugger. -/
+def watchdog (port : Nat) (every : Float) : IO Unit := do
+  let mut missed := 0
+  repeat
+    IO.sleep (every * 1000).toUInt32
+    let r ← Leancurl.Curl.send { url := s!"http://127.0.0.1:{port}/healthz", timeoutMs := some 10000 }
+    if r matches .ok { status := 200, .. } then missed := 0 else missed := missed + 1
+    if missed ≥ 3 then
+      log s!"no answer to /healthz three times in a row, {every.toUInt64} seconds apart; its threads (id, name, state, wait):"
+      for t in ← threads do log s!"  {t}"
+      log "exiting, for Docker to start it again"
+      IO.Process.exit 1
 def timings : IO Timings := do
   let delays := ((← opt "ENV_RETRY_DELAYS" "300,900,3600").splitOn ",").filterMap parseFloat?
   return {
@@ -69,7 +96,7 @@ def serve : IO UInt32 := do
       db := ← openLedger (stateDir / "ledger.db"), control := ← opt "CONTROL_DIR" "/control", stateDir,
       keysDir := ← opt "RUNNER_KEYS_DIR" "/run/secrets/runner-keys", adminKeyFile := secrets / "admin-key", archive := ← opt "RUN_ARCHIVE" "/var/lib/guild/archive",
       timings := ← timings, caches := ← Caches.new, now := clock, log,
-      later := fun delay act => discard <| IO.asTask do IO.sleep (delay * 1000).toUInt32; act,
+      later := fun delay act => discard <| IO.asTask (prio := .dedicated) do IO.sleep (delay * 1000).toUInt32; act,
       started }
   let e := e.forgetWrites
   discard <| firstStarted.run e
@@ -80,9 +107,13 @@ def serve : IO UInt32 := do
   let addr : Std.Net.SocketAddress := .v4 { addr := Std.Net.IPv4Addr.ofParts 0 0 0 0, port := port.toUInt16 }
   discard <| (Std.Http.Server.serve addr (app e keys)).block
   log s!"listening on :{port}; agents: {", ".intercalate config.agentNames}"
-  discard <| IO.asTask (every e 60 "the idler" idler)
-  discard <| IO.asTask (every e 5 "rechecking timers" rechecker)
-  discard <| IO.asTask (every e 5 "noting why queued work waits" noteHolds)
+  -- The HTTP server's work runs on the shared task pool: what sleeps, or waits on the forge, has a
+  -- thread of its own, so that it never holds a worker the server needs.
+  discard <| IO.asTask (prio := .dedicated) (every e 60 "the idler" idler)
+  discard <| IO.asTask (prio := .dedicated) (every e 5 "rechecking timers" rechecker)
+  discard <| IO.asTask (prio := .dedicated) (every e 5 "noting why queued work waits" noteHolds)
+  let watch ← seconds "DISPATCHER_WATCHDOG_SECONDS" 30
+  if watch > 0 then discard <| IO.asTask (prio := .dedicated) (watchdog port watch)
   -- Until a sweep has gone through, as when the forge started after the dispatcher, try again
   -- every minute rather than waiting the whole interval, since webhooks wait on it.
   repeat

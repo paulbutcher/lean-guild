@@ -152,7 +152,8 @@ def tokenFrom (body : String) : Option String :=
   (tokenAfter "name=\"__anti-forgery-token\" value=\"" body).orElse fun _ =>
     tokenBetween "X-CSRF-Token&quot;: &quot;" "&quot;" body
 
-def rig (dispatcherPaused : IO.Ref Bool) (seen : IO.Ref (Array (String × String))) : IO Rig := do
+def rig (dispatcherPaused : IO.Ref Bool) (seen : IO.Ref (Array (String × String)))
+    (dispatcher := s!"http://127.0.0.1:{port}") : IO Rig := do
   let dir := (← IO.currentDir) / ".lake" / "ui-test" / toString (← IO.monoNanosNow)
   let control := dir / "control"
   IO.FS.createDirAll control
@@ -169,7 +170,7 @@ def rig (dispatcherPaused : IO.Ref Bool) (seen : IO.Ref (Array (String × String
     | .ok n => pure n
     | .error e => throw (IO.userError s!"setting up the fake forge: {e}")
   let u : Env :=
-    { site, dispatcher := s!"http://127.0.0.1:{port}", adminKey := dir / "admin-key", signInKey := dir / "key",
+    { site, dispatcher, adminKey := dir / "admin-key", signInKey := dir / "key",
       brakes := { control, forge := Fake.as ref "tester", human := "tester", repos := ["lib"] },
       report := ← IO.mkRef [] }
   let .ok h := server u (← Middleware.MemoryStore.new) | throw (IO.userError "the routes don't dispatch")
@@ -287,6 +288,13 @@ def serverCases (paused : IO.Ref Bool) (seen : IO.Ref (Array (String × String))
       IO.FS.writeFile (dir / "run-7.running") ""
       ensure (has (bodyOf (← r.browser.get (links.run 7))) "hasn't reached the archive yet") "run 7 with no log"
       IO.FS.removeFile (dir / "run-7.running")),
+   ("a dispatcher that doesn't answer is said not to, on every page, rather than failing it", do
+      -- Nothing listens on this port.
+      let r ← rig paused seen (dispatcher := "http://127.0.0.1:18734")
+      signIn r
+      for path in [links.kit, links.agents, links.run 7] do
+        ensure (has (bodyOf (← r.browser.get path)) "The dispatcher isn&#39;t answering" ||
+          has (bodyOf (← r.browser.get path)) "The dispatcher isn't answering") s!"{path}: {bodyOf (← r.browser.get path)}"),
    ("the stylesheet is served as CSS alone, which a browser refusing to sniff needs", do
       let r ← rig paused seen
       let resp ← r.browser.get links.style
