@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.17.0
+
+- The web UI shows each run's log, from the agents and activity pages, as the run goes and after it ends: the runner writes it to the run archive as it goes, and the dispatcher, which mounts the archive read-only, serves it to the UI for the admin key.
+
 ## v0.16.0
 
 - macOS jobs share the Lean toolchains in `~/.guild-macos/toolchains` on the Mac, where elan installs each the first time a job needs it, so `scripts/macos-runner.sh image` takes no toolchains: rebuild the image once, without them, and drop any list kept for it.
