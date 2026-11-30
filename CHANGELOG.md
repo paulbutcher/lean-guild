@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.17.2
+
+- A job that fails while another in its run is still going is CI's to hold until the run ends: its owner is woken once, `forge ci` says what the run still waits on, and `--rerun` explains that the run can be re-run once it ends.
+
 ## v0.17.1
 
 - A dispatcher that stops answering is shown as unhealthy, logs its threads and restarts itself after about 90 seconds (`DISPATCHER_WATCHDOG_SECONDS`), the web UI says it isn't answering rather than hanging, and its loops and timers no longer sleep on the task pool its HTTP server needs.
