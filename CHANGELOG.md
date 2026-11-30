@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.15.0
+
+- The ledger records why an agent's queued work hasn't started, as intervals with the value that decided each (pause, drain, a stopped agent, a back-off, the cap, the debounce or a silent runner), beside pause, drain and stops and the quiet decisions, and the status, agents page and activity show them.
+
 ## v0.14.1
 
 - A commit's CI result is the newest run of each job, whatever event made it, so a pull request's failed run no longer keeps `main` failing after a fast-forward merge whose push build passed; the dispatcher, `forge ci` and the gatekeeper share the one definition.

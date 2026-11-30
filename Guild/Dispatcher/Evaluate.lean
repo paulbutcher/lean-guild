@@ -183,19 +183,6 @@ def evaluateOne (repo : String) (n : Nat) (seed := false) (fresh := true) : D (O
   sync it.at_ o.owes
   return some it
 
-/-- An item, then the items waiting on it and the issues a pull request refers to. -/
-def evaluate (repo : String) (n : Nat) (seed := false) (fresh := true) : D Unit := do
-  let some it ← evaluateOne repo n seed fresh | return
-  if it.isPull then
-    -- A pull request opened or merged changes what the requests it refers to owe.
-    for k in [s!"prs:{repo}:open", s!"prs:{repo}:merged", s!"openrefs:{repo}"] do uncache k
-    for k in ← prRefsOf repo it.pull do
-      try discard <| evaluateOne repo k (fresh := false)
-      catch err => log s!"evaluating {repo}#{k} failed: {err}"
-  for d in ← q "SELECT repo, number FROM blocked_by WHERE on_repo=? AND on_number=?" [repo, n] do
-    try discard <| evaluateOne (d.str "repo") (d.nat "number") (fresh := false)
-    catch err => log s!"evaluating {d.str "repo"}#{d.nat "number"} failed: {err}"
-
 def openItems (repo : String) : D (List Forge.Issue) := do
   fg ((← forge).issues repo { which := .open, kinds := .all })
 
@@ -226,8 +213,27 @@ def evaluateRelease (repo : String) : D Unit := do
     if let some m ← mainOf repo then checkReruns repo none m.sha
   let s := Release.state f
   sync unit (← stateOwes unit "release" s s.name.label who s!"the release of {repo}")
-  setWaits unit (if s.name == .held then ready.map (·.at_) else [])
+  setWaits unit (if s.name == .held then ready.map (·.at_) else if s.holders.contains .pr then who.get .pr else [])
   recheck unit who.recheck
+
+/-- An item, then the items waiting on it and the issues a pull request refers to. -/
+def evaluate (repo : String) (n : Nat) (seed := false) (fresh := true) : D Unit := do
+  let some it ← evaluateOne repo n seed fresh | return
+  if it.isPull then
+    -- A pull request opened or merged changes what the requests it refers to owe.
+    for k in [s!"prs:{repo}:open", s!"prs:{repo}:merged", s!"openrefs:{repo}"] do uncache k
+    for k in ← prRefsOf repo it.pull do
+      try discard <| evaluateOne repo k (fresh := false)
+      catch err => log s!"evaluating {repo}#{k} failed: {err}"
+    -- A release waiting on this pull request's fix to its entry: it ends when the pull request
+    -- merges, closes, or its CI fails.
+    unless (← q "SELECT 1 FROM waits WHERE unit=? AND on_unit=?" [s!"release:{repo}", it.at_]).isEmpty do
+      -- Merged, it moved main, whose push may not have arrived yet.
+      if it.pull.merged then uncache s!"main:{repo}"
+      try evaluateRelease repo catch err => log s!"evaluating {repo}'s release failed: {err}"
+  for d in ← q "SELECT repo, number FROM blocked_by WHERE on_repo=? AND on_number=?" [repo, n] do
+    try discard <| evaluateOne (d.str "repo") (d.nat "number") (fresh := false)
+    catch err => log s!"evaluating {d.str "repo"}#{d.nat "number"} failed: {err}"
 
 /-- What each milestone, and the kit itself, owes now. -/
 def evaluateMilestones : D Unit := do

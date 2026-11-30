@@ -114,9 +114,36 @@ def changelog (t : T) (text : String) (ref := "main") : IO Unit := t.file core "
 
 theorem no_entry_needs_code_since_the_tag (f : Release.Facts) :
     (Release.state f).name = .noEntry → f.unreleased = true := by
-  cases f with | mk ci late unreleased rfr heading held level3 decision =>
+  cases f with | mk ci late unreleased rfr heading held level3 decision fix =>
+  cases ci <;> cases late <;> cases unreleased <;> cases rfr <;> cases heading <;> cases held <;>
+    cases level3 <;> cases decision <;> cases fix <;> decide
+
+/-- While the owner's fix to the entry is merging, the entry waits on its pull request, not on an
+agent, so no one is woken for a step already taken. -/
+theorem a_fix_under_way_wakes_no_one (f : Release.Facts) (h : f.fix = true)
+    (e : (Release.state f).name = .noEntry ∨ (Release.state f).name = .wrongEntry) :
+    (Release.state f).holders.all (!·.isAgent) = true := by
+  cases f with | mk ci late unreleased rfr heading held level3 decision fix =>
+  subst h; revert e
   cases ci <;> cases late <;> cases unreleased <;> cases rfr <;> cases heading <;> cases held <;>
     cases level3 <;> cases decision <;> decide
+
+theorem without_a_fix_the_entry_is_the_owners (f : Release.Facts) (h : f.fix = false)
+    (e : (Release.state f).name = .noEntry ∨ (Release.state f).name = .wrongEntry) :
+    (Release.state f).holders = [.owner] := by
+  cases f with | mk ci late unreleased rfr heading held level3 decision fix =>
+  subst h; revert e
+  cases ci <;> cases late <;> cases unreleased <;> cases rfr <;> cases heading <;> cases held <;>
+    cases level3 <;> cases decision <;> decide
+
+/-- A fix under way changes nothing but who holds the entry. -/
+theorem a_fix_changes_only_the_entry (f : Release.Facts) (b : Bool)
+    (n : (Release.state f).name ≠ .noEntry) (w : (Release.state f).name ≠ .wrongEntry) :
+    (Release.state { f with fix := b }).key = (Release.state f).key := by
+  cases f with | mk ci late unreleased rfr heading held level3 decision fix =>
+  revert n w
+  cases ci <;> cases late <;> cases unreleased <;> cases rfr <;> cases heading <;> cases held <;>
+    cases level3 <;> cases decision <;> cases fix <;> cases b <;> decide
 
 theorem code_since_the_tag_is_unreleased (since : List (List String)) (ps : List String) (p : String)
     (hp : p ∈ ps) (h : p ≠ "CHANGELOG.md") : Release.changelogOnly (since ++ [ps]) = false := by
@@ -222,6 +249,41 @@ def releases : List (String × (T → Check)) := [
     t.issue core 5 "scale" ["request", "accepted", "ready-for-release"]
     same (← release t) (some ("wrong entry", ["core"]))
     ensure (has ((← t.descriptions "core").headD "") "(`forge version` gives v0.3.0; CHANGELOG.md heads v0.2.1)") "the versions"),
+  ("the owner's fix to the heading, merging, wakes no one until it ends", fun t => do
+    setUp t
+    changelog t "## v0.2.1\n\n- b.\n\n## v0.2.0\n"
+    t.issue core 5 "scale" ["request", "accepted", "ready-for-release"]
+    t.pull core 20 "core" (sha := sha 'f') (files := ["CHANGELOG.md"]) (events := [← t.event .scheduleMerge "core" 60])
+    t.evaluate core 20
+    same (← release t) (some ("wrong entry", ["unit:pr"]))
+    -- main moves on, so the pull request takes main's commits: a new head, and CI again.
+    t.item core 20 fun i => { i with pull := i.pull.map ({ · with headSha := sha 'g' }) }
+    t.status core (sha 'g') .pending
+    t.pass 1800
+    t.evaluate core 20
+    t.wakeDue
+    same (← release t) (some ("wrong entry", ["unit:pr"]))
+    ensure (!(← t.descriptions "core").any (has · "release")) s!"the owner was woken while it merged: {← t.descriptions "core"}"
+    -- It merges, fast-forwarding main to its head, whose heading is right.
+    t.main core (sha := sha 'g') (ago := 0)
+    changelog t "## v0.3.0\n\n- b.\n\n## v0.2.0\n"
+    t.status core (sha 'g') .success
+    t.item core 20 fun i => { i with isOpen := false, pull := i.pull.map ({ · with merged := true }) }
+    t.evaluate core 20
+    same (← release t) (some ("releasable", ["coordinator"]))
+    ensure (!(← t.descriptions "core").any (has · "release")) s!"the owner was woken once it merged: {← t.descriptions "core"}"),
+  ("the owner's fix to the heading failing CI is the owner's again", fun t => do
+    setUp t
+    changelog t "## v0.2.1\n\n- b.\n\n## v0.2.0\n"
+    t.issue core 5 "scale" ["request", "accepted", "ready-for-release"]
+    t.pull core 20 "core" (sha := sha 'f') (files := ["CHANGELOG.md"]) (events := [← t.event .scheduleMerge "core" 60])
+    t.evaluate core 20
+    same (← release t) (some ("wrong entry", ["unit:pr"]))
+    t.status core (sha 'f') .failure
+    t.clearCache
+    t.evaluate core 20
+    same (← t.state s!"release:{core}") (some ("wrong entry", ["core"]))
+    same ((← t.descriptions "core").filter (has · "release")).length 1),
   ("the last release is the highest tag, as the gatekeeper finds it", fun t => do
     setUp t
     -- Tagged before the forge had releases for it, as a migrated repository may be.

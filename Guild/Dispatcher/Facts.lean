@@ -453,10 +453,16 @@ def releaseFacts (repo : String) (items : List Forge.Issue) : D (Release.Facts �
     | none => .none
     | some en => if expected.any (· != en) then .wrong else .right
   let level3 ← atLevel3 repo
+  let fix ← if heading == .right then pure none else
+    (items.filter fun i => i.isPull && some i.author == e.owner? repo).findSomeM? fun i => do
+      let some it ← readItem repo i.number | return none
+      if it.pull.baseRef != "main" || !it.mergeScheduled || (← it.ci) == .failure then return none
+      return if (← it.files).contains "CHANGELOG.md" then some it.at_ else none
   let f : Release.Facts :=
     { mainCi := match ci with | .none => .none | .running => .running | .failure => .failure | .success => .success,
       mainCiLate := late, unreleased, rfr := !ready.isEmpty, heading, held := !held.isEmpty, level3,
-      decision := items.any fun i => !i.isPull && some i.author == e.coordinator? && i.title == s!"Release {repo}" }
+      decision := items.any fun i => !i.isPull && some i.author == e.coordinator? && i.title == s!"Release {repo}",
+      fix := fix.isSome }
   let names := " ".intercalate (ready.map (toString ·.n))
   let ownerNote ← if heading == .wrong then
       pure s!" (`forge version` gives {expected.getD "?"}; CHANGELOG.md heads {entry.getD "?"})"
@@ -476,7 +482,7 @@ def releaseFacts (repo : String) (items : List Forge.Issue) : D (Release.Facts �
   let what := if !ready.isEmpty then s!", completing {", ".intercalate (ready.map (·.at_))}"
     else s!"; nothing is labelled ready-for-release, but CHANGELOG.md on main heads {entry.getD "?"}, above its last release"
   let who : Who :=
-    { roles := [(.owner, (e.owner? repo).toList), (.coordinator, [e.coordinator?.getD e.human])],
+    { roles := [(.owner, (e.owner? repo).toList), (.coordinator, [e.coordinator?.getD e.human]), (.pr, fix.toList)],
       notes := [(.owner, ownerNote), (.coordinator, how ++ what)],
       recheck := if (ci == .none || ci == .running) && !late then
           some (since + if ci == .none then tm.noCi else tm.ciLate) else none }

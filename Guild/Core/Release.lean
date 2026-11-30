@@ -35,6 +35,9 @@ structure Facts where
   level3 : Bool := false
   /-- An open `Release <repo>` decision. -/
   decision : Bool := false
+  /-- The owner's fix to the entry under way: its open pull request changes CHANGELOG.md, its merge is
+  scheduled, and its CI hasn't failed. -/
+  fix : Bool := false
   deriving DecidableEq, Repr, Inhabited
 
 /-- Whether commits, given as the paths each changed, add changelog lines and nothing else, leaving
@@ -64,6 +67,11 @@ def Name.label : Name → String
 
 abbrev State := Guild.State Name
 
+/-- An entry the owner's pull request is fixing waits on that pull request, as an issue in review
+waits on its reviewers. -/
+def fixing (n : Name) : State :=
+  { name := n, holders := [.pr], step := "the owner's fix to CHANGELOG.md is merging" }
+
 def state (f : Facts) : State :=
   if f.mainCi == .failure then
     { name := .mainFailing, holders := [.owner],
@@ -76,13 +84,17 @@ def state (f : Facts) : State :=
         step := "CI on main hasn't finished: find out why" }
     else { name := .mainCiRunning, holders := [.timer] }
   else if f.heading == .none then
-    { name := .noEntry, holders := [.owner],
-      step := "work is ready for release, but CHANGELOG.md on main has no entry above the last \
-        release: add the one `forge version` gives" }
+    if f.fix then fixing .noEntry
+    else
+      { name := .noEntry, holders := [.owner],
+        step := "work is ready for release, but CHANGELOG.md on main has no entry above the last \
+          release: add the one `forge version` gives" }
   else if f.heading == .wrong then
-    { name := .wrongEntry, holders := [.owner],
-      step := "CHANGELOG.md's newest heading on main isn't the version the release will have: \
-        make it the one `forge version` gives" }
+    if f.fix then fixing .wrongEntry
+    else
+      { name := .wrongEntry, holders := [.owner],
+        step := "CHANGELOG.md's newest heading on main isn't the version the release will have: \
+          make it the one `forge version` gives" }
   else if f.level3 then
     { name := .releasable, holders := [.coordinator],
       step := "release it with `forge release`, naming every ready-for-release issue it \

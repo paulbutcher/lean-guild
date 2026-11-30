@@ -289,8 +289,9 @@ def fileText (repo path ref : String) : D (Option String) := do fg ((← forge).
 /-- CHANGELOG.md's newest heading on main, if it is above the last release's tag (or there is
 none): work merged and described, waiting for a release. -/
 def unreleasedEntry (repo : String) : D (Option String) := do
-  cached s!"unreleased:{repo}" 60 (fun | .text s => some s | _ => none) .text do
-    let some text ← fileText repo "CHANGELOG.md" "main" | return none
+  let some main ← mainOf repo | return none
+  cached s!"unreleased:{repo}:{main.sha}" 60 (fun | .text s => some s | _ => none) .text do
+    let some text ← fileText repo "CHANGELOG.md" main.sha | return none
     let some top := changelogTop text | return none
     match ← lastTag repo with
     | some (_, last) => return if Gatekeeper.Version.lt last top then some (Gatekeeper.Version.tag top) else none

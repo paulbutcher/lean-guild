@@ -37,7 +37,7 @@ inductive Role
   | timer
   /-- The items a unit's `Blocked-by:` lines name. -/
   | blockers
-  /-- The open pull requests that refer to an issue. -/
+  /-- The open pull requests that refer to an issue, or the owner's that fixes a release's entry. -/
   | pr
   /-- An issue's repository's release. -/
   | release

@@ -123,7 +123,10 @@ def steps (f : Facts) : List Facts :=
   | .mainCiRunning =>
     [{ f with mainCi := .success, mainCiLate := false },
      { f with mainCi := .failure, mainCiLate := false }, { f with mainCiLate := true }]
-  | .noEntry | .wrongEntry => [{ f with heading := .right, mainCi := .running, mainCiLate := false }]
+  | .noEntry | .wrongEntry =>
+    let fixed := { f with heading := .right, fix := false, mainCi := .running, mainCiLate := false }
+    -- The owner's pull request merges, or ends unmerged; without one, the owner fixes it or opens one.
+    if f.fix then [fixed, { f with fix := false }] else [fixed, { f with fix := true }]
   | .releasable => if f.level3 then [released] else [{ f with decision := true }]
   | .withHuman => [released]
   | .upToDate => []
