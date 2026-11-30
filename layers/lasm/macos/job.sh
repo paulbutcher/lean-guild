@@ -7,6 +7,12 @@
 # it away and the next job starts in a fresh clone.
 cd "$HOME/runner" || exit 1
 until [ -s config.yml ] && [ -s secret ]; do sleep 2; done
+# The host's toolchains, which macOS mounts a moment after login.
+for _ in $(seq 60); do [ -d "$HOME/.elan/toolchains/" ] && break; sleep 2; done
+if [ ! -d "$HOME/.elan/toolchains/" ]; then
+  echo "the shared toolchains folder isn't mounted: this job downloads its toolchain into the VM" >> job.log
+  rm -f "$HOME/.elan/toolchains" && mkdir "$HOME/.elan/toolchains"
+fi
 {
   forgejo-runner create-runner-file -c config.yml --instance http://localhost:3000 \
     --secret "$(tr -d '[:space:]' < secret)" --name macos

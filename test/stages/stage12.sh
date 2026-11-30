@@ -7,7 +7,8 @@
 #     passes, the build job having run the browser tests in Chromium and WebKit;
 #   - with MACOS=1, the deployment has MACOS_RUNNER on, and the test waits, up to MACOS_WAIT
 #     minutes (60), for scripts/macos-runner.sh on the Mac to run the macos job: the browser tests
-#     in Safari, WebKit and Chrome, drawing on the GPU;
+#     in Safari, WebKit and Chrome, drawing on the GPU, and a second job in a fresh VM installing
+#     no toolchain, from the Mac's shared folder;
 #   - npm's cache is kept between jobs: a second run fetches nothing from the registry, two
 #     installs at once leave the cache whole, and with the registry unreachable a third run
 #     still installs from the cache;
@@ -128,6 +129,17 @@ again second
 [ "$(run_of | jq -r .status)" = success ] && installed && [ "$(registry)" = "$first" ] \
   && pass "a second run's npm ci fetches nothing from the registry" \
   || fail "the second run: $(run_of | jq -c '{status}'), $(registry) registry tunnels, $first before"
+if [ "$macos" = 1 ]; then
+  # elan says so when it installs a toolchain: the first job does, unless the Mac's shared folder
+  # already holds the fixture's, and no later one should.
+  fetched() { grep -E 'info: (downloading|installing)' <<<"$1" | head -1; }
+  [ -n "$(fetched "$log")" ] && echo "INFO: the first macos job installed the toolchain: $(fetched "$log")" \
+    || echo "INFO: the first macos job found the toolchain already in the Mac's shared folder"
+  second="$(log_of macos || true)"
+  [ "$(jobs_ | jq -r '.[] | select(.name == "macos") | .status')" = success ] && [ -z "$(fetched "$second")" ] \
+    && pass "a second macos job, in a fresh VM, installed no toolchain" \
+    || fail "the second macos job: $(jobs_ | jq -c '.[] | select(.name == "macos")') $(fetched "$second")"
+fi
 # Two installs at once into one empty cache, as jobs running together fill it, leave it whole.
 job() {
   tar -C test/fixtures/webbed-ui/test -cf - package.json package-lock.json |

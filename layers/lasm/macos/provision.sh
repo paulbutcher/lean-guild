@@ -4,7 +4,7 @@
 
 # Run inside the macOS VM, once, by scripts/macos-runner.sh image: what every macos job needs, so
 # that a job in a fresh clone of the image starts at once. NODE_VERSION, PLAYWRIGHT_VERSION and
-# RUNNER_VERSION are the CI image's and the kit's; TOOLCHAINS are Lean toolchains to install now.
+# RUNNER_VERSION are the CI image's and the kit's.
 set -euo pipefail
 : "${NODE_VERSION:?}" "${PLAYWRIGHT_VERSION:?}" "${RUNNER_VERSION:?}"
 # A command over ssh has no /usr/local/bin on its PATH, where Node goes.
@@ -24,7 +24,9 @@ sudo safaridriver --enable
 
 echo "elan"
 curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
-for t in ${TOOLCHAINS:-}; do "$HOME/.elan/bin/elan" toolchain install "$t"; done
+# Every job's toolchains are the host's, shared into the VM, as CI's volume is on Linux.
+rm -rf "$HOME/.elan/toolchains"
+ln -s "/Volumes/My Shared Files/toolchains" "$HOME/.elan/toolchains"
 
 # Forgejo publishes no macOS build of its runner, so it is built here, and Go goes after.
 echo "The Forgejo runner $RUNNER_VERSION"

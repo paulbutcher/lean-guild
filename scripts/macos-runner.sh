@@ -4,13 +4,13 @@
 
 # The macOS runner, on the Mac that hosts the kit: a Tart VM that runs one macos CI job and is
 # thrown away, then a fresh one for the next. Run it on the Mac itself, not in a container.
-#   scripts/macos-runner.sh image [TOOLCHAIN...]   build the VM image jobs start from, with these
-#                                                  Lean toolchains installed (none by default)
-#   scripts/macos-runner.sh run                    serve the deployment's macos jobs until Ctrl-C
+#   scripts/macos-runner.sh image   build the VM image jobs start from
+#   scripts/macos-runner.sh run     serve the deployment's macos jobs until Ctrl-C
 # For run, KIT_ENV names the deployment's settings, for FORGE_PORT and STATE_DIR; FORGE_HOST_PORT
 # replaces the port where the forge is reached through another, such as a dev container's forwarded
 # one. The image is the Mac's, for any deployment: MACOS_BASE is the Tart image it starts from,
-# MACOS_IMAGE its name, and MACOS_DIR (~/.guild-macos) holds the key that logs in to it.
+# MACOS_IMAGE its name, and MACOS_DIR (~/.guild-macos) holds the key that logs in to it and the Lean
+# toolchains every job shares, which elan installs there the first time a job needs one.
 set -euo pipefail
 kit="$(cd "$(dirname "$0")/.." && pwd)"
 die() { echo "macos-runner: $*" >&2; exit 1; }
@@ -22,6 +22,7 @@ image="${MACOS_IMAGE:-guild-macos}"
 base="${MACOS_BASE:-ghcr.io/cirruslabs/macos-sequoia-base:latest}"
 dir="${MACOS_DIR:-$HOME/.guild-macos}"
 key="$dir/id_ed25519"
+toolchains="$dir/toolchains"
 ssh_opts=(-i "$key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5)
 on() { local ip="$1"; shift; ssh "${ssh_opts[@]}" "admin@$ip" "$@"; }
 
@@ -45,6 +46,7 @@ stop_vm() {
 version_of() { sed -n "$2" "$1" | head -1; }
 
 cmd_image() {
+  [ $# = 0 ] || die "the image takes no toolchains: jobs share $toolchains, where elan installs each the first time a job needs it"
   mkdir -p "$dir"
   chmod 700 "$dir"
   [ -s "$key" ] || ssh-keygen -q -t ed25519 -N '' -C "$image" -f "$key"
@@ -73,10 +75,10 @@ cmd_image() {
   rm -f "$dir/askpass"
   on "$ip" true || die "couldn't log in to $image at $ip"
   scp "${ssh_opts[@]}" "$kit/layers/lasm/macos/provision.sh" "$kit/layers/lasm/macos/job.sh" "admin@$ip:"
-  on "$ip" "NODE_VERSION=$node PLAYWRIGHT_VERSION=$playwright RUNNER_VERSION=$runner TOOLCHAINS='$*' bash provision.sh"
+  on "$ip" "NODE_VERSION=$node PLAYWRIGHT_VERSION=$playwright RUNNER_VERSION=$runner bash provision.sh"
   on "$ip" 'rm provision.sh job.sh; sudo shutdown -h now' || true
   wait "$pid" || true
-  log "built $image: Node $node, Playwright $playwright, the Forgejo runner $runner${*:+, Lean $*}"
+  log "built $image: Node $node, Playwright $playwright, the Forgejo runner $runner"
 }
 
 cmd_run() {
@@ -91,6 +93,7 @@ cmd_run() {
   local port="${FORGE_HOST_PORT:-${FORGE_PORT:-3000}}" secret="$STATE_DIR/secrets/ci/macos-runner-secret"
   [ -s "$secret" ] || die "no $secret: set MACOS_RUNNER=on in $KIT_ENV, then run scripts/up.sh and scripts/bootstrap.sh"
   [ -s "$key" ] && tart list --quiet 2>/dev/null | grep -qx "$image" || die "no $image image: run scripts/macos-runner.sh image first"
+  mkdir -p "$toolchains"
   local vm="$image-job" ip tunnel= vmpid started config
   trap '[ -z "$tunnel" ] || kill "$tunnel" 2>/dev/null; stop_vm "$vm"; exit 0' INT TERM
   config="log:
@@ -109,7 +112,8 @@ runner:
     stop_vm "$vm"
     tart clone "$image" "$vm"
     started="$(date +%s)"
-    tart run --no-graphics "$vm" >/dev/null 2>&1 &
+    # The VM mounts it at /Volumes/My Shared Files/toolchains, where the image's elan looks.
+    tart run --no-graphics --dir="toolchains:$toolchains" "$vm" >/dev/null 2>&1 &
     vmpid=$!
     ip="$(address "$vm")"
     # The VM reaches the forge through the host, which publishes it on its loopback only.
@@ -130,5 +134,5 @@ runner:
 case "${1:-}" in
   image) shift; cmd_image "$@" ;;
   run) cmd_run ;;
-  *) die "usage: scripts/macos-runner.sh image [TOOLCHAIN...] | run" ;;
+  *) die "usage: scripts/macos-runner.sh image | run" ;;
 esac
