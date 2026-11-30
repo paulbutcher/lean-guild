@@ -11,7 +11,8 @@
 #   - a request filed while the dispatcher is down is found when it starts;
 #   - a notice is marked seen; resume restores who may merge and remakes the merge in the
 #     human's name; drain says when it is safe to stop, and resume ends it;
-#   - an agent is stopped and started, and a run asked to stop; the activity and reviews pages
+#   - an agent is stopped and started, and a run asked to stop; a run's page shows its log from the
+#     archive, during and after the run; the activity and reviews pages
 #     answer.
 # Deployed with mirrors off, in its own compose project, and removed at the end unless KEEP=1.
 # Run it in the dev container, never against the host's engine.
@@ -218,12 +219,18 @@ uipost /agents/app/start >/dev/null
 [ ! -e "$control/stopped-app" ] && pass "and started again" || fail "app is still stopped"
 sleep 6
 run="$(runner base /claim | jq -r .run)"
-runner base "/runs/$run/start" '{"session_id": "s-1", "log": "/workspace/.guild/current.md"}' >/dev/null
+runner base "/runs/$run/start" '{"session_id": "s-1", "log": "/workspace/.guild/current.md", "archived_log": "/var/lib/guild/archive/runs/stage8-s-1.md"}' >/dev/null
+# The log, where base's runner writes it as the run goes.
+dc run --rm -T --no-deps -u 0 -v "guild-test-${name}_run-archive:/archive" --entrypoint sh tools -c \
+  'mkdir -p /archive/base/runs && printf "# base\n\nStage eight was here.\n" > /archive/base/runs/stage8-s-1.md' </dev/null
+has "$(ui "$site/runs/$run")" "Stage eight was here" && pass "run $run's page shows its log from the archive, through the dispatcher" \
+  || fail "run $run's page: $(ui "$site/runs/$run" | tail -c 400)"
 uipost "/runs/$run/stop" >/dev/null
 [ -e "$control/stop-run-$run" ] && pass "run $run is asked to stop" || fail "no control/stop-run-$run"
 runner base "/runs/$run/end" '{"outcome": "interrupted", "turns": 1, "cost": 0.01}' >/dev/null
 ui "$site/" >/dev/null
 [ ! -e "$control/stop-run-$run" ] && pass "once it has ended, the request is tidied away" || fail "control/stop-run-$run is left behind"
+has "$(ui "$site/runs/$run")" "Stage eight was here" && pass "and its log is still shown once it has ended" || fail "run $run's page after it ended"
 
 echo "== Activity and reviews"
 uijson /activity | jq -e --arg r "testbed-base#$req" 'any(.[]; .text | contains($r))' >/dev/null \

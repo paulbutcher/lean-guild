@@ -234,6 +234,8 @@ services:
       - ${STATE_DIR:-.}/control:/control:ro
       - ${KIT_CONFIG:?}/config.json:/etc/guild/config.json:ro
       - dispatcher-state:/state
+      # Run logs, which the web UI shows through it: the UI itself mounts no archive.
+      - run-archive:/var/lib/guild/archive:ro
 
   # The ledger, owned by the dispatcher's user before it starts. The reference's dispatcher runs as
   # uid 1000 whatever the host's is, so after a switch its files are not this dispatcher's.
@@ -370,3 +372,4 @@ volumes:
   ci-certs:
   ci-runner-data:
   dispatcher-state:
+  run-archive:

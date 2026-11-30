@@ -114,6 +114,8 @@ structure Env where
   keysDir : System.FilePath
   /-- The admin key, if there is one. -/
   adminKeyFile : System.FilePath
+  /-- The run archive, read-only: a folder per agent, as each agent's runner writes it. -/
+  archive : System.FilePath := "/var/lib/guild/archive"
   timings : Timings := {}
   caches : Caches
   now : IO Float

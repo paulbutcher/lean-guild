@@ -7,6 +7,7 @@ module
 public import Htmx
 public import Guild.Ui.Data
 public import Guild.Ui.Links
+public import Guild.Ui.Markdown
 public import Guild.Dispatcher.Time
 
 /-! The pages, as functions of what the dispatcher reports and the time now. Each action is a
@@ -46,15 +47,17 @@ def csrfAttrs : Option String → List (String × String)
 
 inductive Page where
   | kit | agents | notices | activity | reviews
+  /-- A run's log, which the navigation doesn't list. -/
+  | run (id : Nat)
   deriving BEq
 
 def Page.title : Page → String
   | .kit => "The kit" | .agents => "Agents" | .notices => "Notices" | .activity => "Activity"
-  | .reviews => "Reviews"
+  | .reviews => "Reviews" | .run id => s!"Run {id}"
 
 def Page.link : Page → String
   | .kit => links.kit | .agents => links.agents | .notices => links.notices
-  | .activity => links.activity | .reviews => links.reviews
+  | .activity => links.activity | .reviews => links.reviews | .run id => links.run id
 
 def pages : List Page := [.kit, .agents, .notices, .activity, .reviews]
 
@@ -67,10 +70,11 @@ def action (path label : String) (confirm : Option String := none) : Node .phras
 /-- How often a page asks for itself again. -/
 def refreshEvery : String := "15s"
 
-/-- The page around `content`, which is drawn again every `refreshEvery` while it is open, as the
+/-- The page around `content`, which is drawn again every `refresh` while it is open, as the
 reference's `watch.sh` redrew the status. `unseen` counts the notices waiting; the title carries
 it too, so that a pinned tab shows it, and HTMX takes the title from each redraw. -/
-def layout (page : Page) (token : Option String) (unseen : Nat) (content : List (Node .flow)) : String :=
+def layout (page : Page) (token : Option String) (unseen : Nat) (content : List (Node .flow))
+    (refresh : Option String := some refreshEvery) : String :=
   let nav := Html.nav (pages.map fun p =>
     let label := if p == .notices && unseen > 0 then s!"{p.title} ({unseen})" else p.title
     (a { href := p.link, class_ := if p == page then some "here" else none } [label] : Node .flow))
@@ -83,9 +87,11 @@ def layout (page : Page) (token : Option String) (unseen : Nat) (content : List 
        script htmxScript])
     (body
       [header [nav, Html.p [action links.signOut "Sign out"]],
-       Html.main [Htmx.div content
-         { id := "page", hxGet := page.link, hxTrigger := s!"every {refreshEvery}",
-           hxSelect := "#page", hxSwap := some .outerHTML }]]
+       Html.main [match refresh with
+         | some every => Htmx.div content
+           { id := "page", hxGet := page.link, hxTrigger := s!"every {every}",
+             hxSelect := "#page", hxSwap := some .outerHTML }
+         | none => Html.div content { id := "page" }]]
       (rawAttrs := csrfAttrs token))
     (lang := "en")
 
@@ -253,7 +259,7 @@ def kitView (s : Site) (now : Float) (st : Status) : List (Node .flow) :=
 
 def runRows (now : Float) (runs : List Run) : List (Node .tableRowOrScript) :=
   runs.map fun r =>
-    row [num (toString r.id), cell [at_ now (r.started.getD (r.claimed.getD ""))],
+    row [cell [a { href := links.run r.id } [toString r.id]], cell [at_ now (r.started.getD (r.claimed.getD ""))],
          cell [took now r.started r.ended], cell [outcomeBadge r.outcome],
          num ((r.cost.map money).getD "-"), num ((r.turns.map toString).getD "-"),
          num (if r.denied > 0 then toString r.denied else "-"),
@@ -297,6 +303,25 @@ def agentsView (now : Float) (st : Status) : List (Node .flow) :=
              else action (links.stopAgent ag.name) "Stop"] : List (Node .phrasing))]])] : List (Node .flow)) ++
   st.agents.map (agentView now st)
 
+/-! ## A run's log -/
+
+/-- How often a run's page asks for itself while the run is under way: not at all once it has ended. -/
+def runRefresh (r : RunLog) : Option String := if r.found && r.running then some "3s" else none
+
+def runView (now : Float) (id : Nat) (r : RunLog) : List (Node .flow) :=
+  if !r.found then ([h1 [s!"Run {id}"], p ["There is no such run."]] : List (Node .flow)) else
+  let state : List (Node .phrasing) :=
+    if r.running then
+      [txt "Under way, started ", match r.started with | some t => at_ now t | none => txt "just now",
+       txt ". ", action (links.stopRun id) "Stop its run" (some s!"Interrupt {r.agent}'s run {id}?")]
+    else [txt s!"Ended: {r.outcome.getD "?"}", match r.ended with | some t => at_ now t | none => txt ""]
+  let waiting := if r.running then "Its log hasn't reached the archive yet: it appears here as its runner writes it."
+    else "Its log isn't in the archive."
+  let log : Node .flow := match r.log with
+    | some t => if t.trimAscii.isEmpty then p [waiting] else div (Markdown.render t) { class_ := "log" }
+    | none => p [waiting]
+  ([h1 [s!"Run {id}: {r.agent}"], p state, ul (r.triggers.map fun t => li [p [txt t]]), log] : List (Node .flow))
+
 /-! ## Notices, activity and reviews -/
 
 def noticesView (s : Site) (now : Float) (st : Status) : List (Node .flow) :=
@@ -313,7 +338,8 @@ def activityView (now : Float) (filter : String) (es : List Event) : List (Node 
      { method := "get", action := links.activity },
    if shown.isEmpty then p ["Nothing yet."]
    else grid ["When", "Who", "What"] (shown.reverse.map fun e =>
-     row [cell [at_ now e.at_], cell [e.who], wide [e.text]])]
+     row [cell [at_ now e.at_], cell [e.who],
+          wide [match e.run with | some id => a { href := links.run id } [e.text] | none => txt e.text]])]
 
 def reviewsView (s : Site) (now : Float) (changes : Bool) (r : Reviews) : List (Node .flow) :=
   let pulls := if changes then r.pulls.filter (·.reviews.any (·.verdict == "changes requested")) else r.pulls

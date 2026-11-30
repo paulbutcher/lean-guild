@@ -67,7 +67,7 @@ def serve : IO UInt32 := do
       gatekeeper := ← opt "GATEKEEPER_ACCOUNT" "gatekeeper", me,
       forge := Forge.Forgejo.connect { url := ← opt "FORGE_URL" "http://forgejo:3000", org, account := me, token },
       db := ← openLedger (stateDir / "ledger.db"), control := ← opt "CONTROL_DIR" "/control", stateDir,
-      keysDir := ← opt "RUNNER_KEYS_DIR" "/run/secrets/runner-keys", adminKeyFile := secrets / "admin-key",
+      keysDir := ← opt "RUNNER_KEYS_DIR" "/run/secrets/runner-keys", adminKeyFile := secrets / "admin-key", archive := ← opt "RUN_ARCHIVE" "/var/lib/guild/archive",
       timings := ← timings, caches := ← Caches.new, now := clock, log,
       later := fun delay act => discard <| IO.asTask do IO.sleep (delay * 1000).toUInt32; act,
       started }

@@ -22,6 +22,7 @@ route_table Routes
     pause := "/kit/pause",
     drain := "/kit/drain",
     resume := "/kit/resume",
+    run := "/runs/:id:Nat",
     stopRun := "/runs/:id:Nat/stop",
     stopAgent := "/agents/:name:String/stop",
     startAgent := "/agents/:name:String/start",

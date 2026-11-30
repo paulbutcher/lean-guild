@@ -264,6 +264,37 @@ def status : D Json := do
     ("backup", ← backupJson),
     ("summary", toJson (← kitSummary))]
 
+
+/-! ## Run logs -/
+
+/-- Where a run's log is in the archive: the agent's folder, and of the path its runner reported,
+only a markdown file's name, so that nothing the ledger holds reaches beyond run logs. -/
+def archivedLog (archive : System.FilePath) (agent stored : String) : Option System.FilePath :=
+  let name := (stored.splitOn "/").getLast?.getD ""
+  let plain (s : String) := !s.isEmpty && !s.startsWith "." &&
+    s.all fun c => c.isAlphanum || c == '-' || c == '_' || c == '.'
+  if plain agent && plain name && name.endsWith ".md" then some (archive / agent / "runs" / name) else none
+
+/-- The bytes as text, leaving off a character still being written at the end. -/
+def utf8Prefix (b : ByteArray) : String :=
+  ([0, 1, 2, 3].findSome? fun k => String.fromUTF8? (b.extract 0 (b.size - k))).getD ""
+
+/-- A run, and its log as far as its runner has written it: `found` is false for no such run, and
+`log` null until the log reaches the archive. -/
+def runLog (id : Nat) : D Json := do
+  let e ← read
+  let some r := (← q "SELECT * FROM runs WHERE id=?" [id])[0]? | return Json.mkObj [("found", toJson false)]
+  let agent := r.str "agent"
+  let path := if e.isAgent agent then archivedLog e.archive agent (r.str "archived_log") else none
+  let text ← match path with
+    | some p => if ← p.pathExists then pure (some (utf8Prefix (← IO.FS.readBinFile p))) else pure none
+    | none => pure none
+  return Json.mkObj [("found", toJson true), ("run", toJson id), ("agent", toJson agent),
+    ("running", toJson (r.get "ended").isNull), ("outcome", valJson (r.get "outcome")),
+    ("claimed", isoOrNull (r.get "claimed")), ("started", isoOrNull (r.get "started")),
+    ("ended", isoOrNull (r.get "ended")),
+    ("triggers", (((r.str? "triggers").bind fun s => (parse s).toOption)).getD (.arr #[])),
+    ("log", match text with | some t => toJson t | none => .null)]
 /-- The human has seen notice `id`, if there is one. Seeing a run budget's notice starts its unit's
 count again. -/
 def markSeen (id : Nat) : D Bool := do

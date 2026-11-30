@@ -13,8 +13,9 @@ public import RoutingStd
 * `POST /hook`: the forge's webhooks, signed with the webhook secret.
 * `POST /claim`, `/runs/<id>/start`, `/runs/<id>/end`, `/runs/abandon`, `/sessions`: the agents'
   runners, each with its runner key as a bearer token.
-* `POST /admin/drop`, `/admin/reconcile`, `/admin/notices/<id>/seen`: the human's web UI and
-  scripts, with the admin key.
+* `POST /admin/drop`, `/admin/reconcile`, `/admin/switch-back`, `/admin/notices/<id>/seen`, and
+  `GET /admin/runs/<id>/log`, a run's log from the archive: the human's web UI and scripts, with
+  the admin key.
 * `GET /status`, `/activity`, `/reviews`, `/notices.txt`, `/healthz`: for the human's pages;
   `/ledger` for the supervisor and the milestone reviewers.
 
@@ -157,8 +158,8 @@ def onAbandon (e : Env) (req : Request Body.Stream) : ContextAsync (Response Bod
 
 def onStart (e : Env) (id : Nat) (req : Request Body.Stream) : ContextAsync (Response Body.Any) :=
   asRunner e req fun agent data => do
-    exec "UPDATE runs SET started=?, session_id=?, log=? WHERE id=? AND agent=?"
-      [← now, Val.opt (jsonStr data "session_id"), Val.opt (jsonStr data "log"), id, agent]
+    exec "UPDATE runs SET started=?, session_id=?, log=?, archived_log=? WHERE id=? AND agent=?"
+      [← now, Val.opt (jsonStr data "session_id"), Val.opt (jsonStr data "log"), Val.opt (jsonStr data "archived_log"), id, agent]
     return reply .ok (Json.mkObj [])
 
 def onEnd (e : Env) (id : Nat) (req : Request Body.Stream) : ContextAsync (Response Body.Any) :=
@@ -232,6 +233,7 @@ route_table Routes
     drop := "/admin/drop",
     reconcile := "/admin/reconcile",
     switchBack := "/admin/switch-back",
+    runLog := "/admin/runs/:id:Nat/log",
     seen := "/admin/notices/:id:Nat/seen",
     reviews := "/reviews",
     status := "/status",
@@ -251,6 +253,7 @@ def app (e : Env) (keys : Keys) : StatelessHandler .std :=
       .post Routes.patterns.drop (onDrop e keys),
       .post Routes.patterns.reconcile (onReconcile e keys),
       .post Routes.patterns.switchBack (onSwitchBack e keys),
+      .get Routes.patterns.runLog (fun id req => asAdmin e keys req fun _ => do return reply .ok (← runLog id)),
       .post Routes.patterns.seen (fun id req => asAdmin e keys req fun _ => do
         return if ← markSeen id then reply .ok (Json.mkObj []) else errorReply .notFound "no such notice"),
       .get Routes.patterns.status (fun _ => act e "/status" do return reply .ok (← status)),

@@ -86,8 +86,9 @@ def param (req : Request Body.Stream) (name : String) : Option String :=
 /-- A page drawn from the dispatcher's answer to `path`, or that answer itself for a client that
 asks for JSON. -/
 def page (u : Env) (which : Page) (path : String) (req : Request Body.Stream)
-    (draw : Json → Float → IO (List (Html.Node .flow))) : ContextAsync (Response Body.Any) := do
-  let j ← (u.call .get path : IO Json)
+    (draw : Json → Float → IO (List (Html.Node .flow))) (admin := false)
+    (refresh : Json → Option String := fun _ => some refreshEvery) : ContextAsync (Response Body.Any) := do
+  let j ← (u.call .get path (admin := admin) : IO Json)
   if wantsJson req then return ← Response.ok.json j.compress
   let status ← if path == "/status" then pure j else (u.call .get "/status" : IO Json)
   let now ← (Guild.Dispatcher.Time.unixNow : IO Float)
@@ -96,7 +97,7 @@ def page (u : Env) (which : Page) (path : String) (req : Request Body.Stream)
   let report ← (u.report.modifyGet fun r => (r, []) : IO (List String))
   let said : List (Html.Node .flow) := if report.isEmpty then [] else
     [Html.div (report.map fun l => (Html.p [Html.Node.text l] : Html.Node .flow)) { class_ := "report" }]
-  Response.ok.html (layout which (token req) unseen (said ++ (← draw j now)))
+  Response.ok.html (layout which (token req) unseen (said ++ (← draw j now)) (refresh j))
 
 def kitPage (u : Env) (req : Request Body.Stream) : ContextAsync (Response Body.Any) :=
   page u .kit "/status" req fun j now => do
@@ -113,6 +114,12 @@ def noticesPage (u : Env) (req : Request Body.Stream) : ContextAsync (Response B
 def activityPage (u : Env) (req : Request Body.Stream) : ContextAsync (Response Body.Any) :=
   let filter := (param req "q").getD ""
   page u .activity "/activity?limit=400" req fun j now => return activityView now filter (events j)
+
+/-- A run's log, which the dispatcher reads from the archive for the admin key alone. -/
+def runPage (u : Env) (id : Nat) (req : Request Body.Stream) : ContextAsync (Response Body.Any) :=
+  page u (.run id) s!"/admin/runs/{id}/log" req (admin := true)
+    (refresh := fun j => runRefresh (RunLog.ofJson j))
+    fun j now => return runView now id (RunLog.ofJson j)
 
 def reviewsPage (u : Env) (req : Request Body.Stream) : ContextAsync (Response Body.Any) :=
   let days := ((param req "days").bind String.toNat?).getD 7
@@ -182,6 +189,7 @@ def groups (u : Env) : List Group :=
         .get patterns.notices (noticesPage u),
         .get patterns.activity (activityPage u),
         .get patterns.reviews (reviewsPage u),
+        .get patterns.run (fun id req => runPage u id req),
         .post patterns.signOut signOut,
         .post patterns.pause (fun req => act u req links.kit u.brakes.pause),
         .post patterns.drain (fun req => act u req links.kit u.brakes.drain),

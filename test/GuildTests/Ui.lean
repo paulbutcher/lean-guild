@@ -62,6 +62,19 @@ def viewCases : List (String × Bool) :=
      let none_ := { st with waitingOnYou := [], notices := [] }
      has (text (kitView site now none_)) "lib#5" && !has (text (kitView site now none_)) "lib#4"),
    ("an agent's run under way can be stopped", has (text (agentsView now st)) (links.stopRun 7)),
+   ("a run's log is linked from the agents page and from the activity it appears in",
+     has (text (agentsView now st)) (links.run 7) &&
+     has (text (activityView now "" (events (Json.arr #[Json.mkObj [("id", toJson "r7s"), ("at", toJson "t"),
+       ("who", toJson "base"), ("text", toJson "run 7 started")]])))) (links.run 7)),
+   ("a run's page asks for itself again only while the run is under way",
+     let log (running found : Bool) : RunLog := RunLog.ofJson (Json.mkObj [("found", toJson found), ("running", toJson running)])
+     (runRefresh (log true true)).isSome && (runRefresh (log false true)).isNone && (runRefresh (log true false)).isNone),
+   ("a log's HTML, in its text or its commands, is shown as text and never passed through",
+     let out := text (Markdown.render "<script>alert(1)</script>\n\n~~~~sh\n<b>bold</b>\n~~~~\n\n- <i>x</i>\n")
+     !has out "<script" && !has out "<b>" && !has out "<i>" && has out "&lt;script"),
+   ("a tool's result, folded as the runner writes it, keeps its text, and code its fence's",
+     let out := text (Markdown.render "**Bash**\n~~~~sh\nlake build\n```\n~~~~\n\n<details><summary>Result</summary>\n\n~~~~\nBuild completed\n~~~~\n</details>\n\nDone.\n")
+     has out "lake build\n```" && has out "Result" && has out "Build completed" && has out "Done."),
    ("a stopped agent is offered start, a running one stop",
      has (text (agentsView now st)) (links.stopAgent "base") &&
      has (text (agentsView now { st with agents := st.agents.map ({ · with state := "stopped" }) })) (links.startAgent "base")),
@@ -93,14 +106,31 @@ def viewCases : List (String × Bool) :=
 
 def port : UInt16 := 18733
 
-/-- A dispatcher that answers `/status` and records every request, with its authorization. -/
+/-- Run 7's log as the stand-in dispatcher reads it from the archive, and whether it is under way. -/
+def runDir : IO System.FilePath := do return (← IO.currentDir) / ".lake" / "ui-test"
+
+def runJson (id : Nat) : IO Json := do
+  let dir ← runDir
+  if id != 7 then return Json.mkObj [("found", toJson false)]
+  let log ← if ← (dir / "run-7.md").pathExists then some <$> IO.FS.readFile (dir / "run-7.md") else pure none
+  let running ← (dir / "run-7.running").pathExists
+  return Json.mkObj [("found", toJson true), ("run", toJson 7), ("agent", toJson "base"),
+    ("running", toJson running), ("outcome", if running then .null else toJson "completed"),
+    ("started", toJson "2026-11-25T11:00:00Z"), ("ended", if running then .null else toJson "2026-11-25T11:30:00Z"),
+    ("triggers", toJson ["lib#5"]), ("log", match log with | some t => toJson t | none => .null)]
+
+/-- A dispatcher that answers `/status` and run logs, and records every request, with its
+authorization. -/
 def fakeDispatcher (paused : IO.Ref Bool) (seen : IO.Ref (Array (String × String))) : StatelessHandler .std :=
   StatelessHandler.ofFn fun req => do
     let auth := ((req.line.headers.get? Header.Name.authorization).map (·.value)).getD ""
     seen.modify (·.push (toString req.line.uri, auth))
     let path := toString req.line.uri
     let p ← paused.get
-    let body := if path.startsWith "/status" then statusJson p else Json.mkObj []
+    let body ← if path.startsWith "/status" then pure (statusJson p)
+      else match path.splitOn "/" with
+        | ["", "admin", "runs", n, "log"] => runJson (n.toNat?.getD 0)
+        | _ => pure (Json.mkObj [])
     ServerEngine.bytes (e := .std)
       ((Response.withStatus .ok).header Header.Name.contentType (.mk "application/json")) body.compress.toUTF8
 
@@ -232,6 +262,31 @@ def serverCases (paused : IO.Ref Bool) (seen : IO.Ref (Array (String × String))
       discard <| r.browser.post (links.seenTo 3) [] (placement := .header)
       let marked := (← seen.get).toList.filter (·.1.endsWith "/seen")
       ensure (marked == [("/admin/notices/3/seen", "Bearer admin")]) s!"the dispatcher saw {marked}"),
+   ("a run's page shows its log as it grows, from the dispatcher with the admin key, and once it ends", do
+      let r ← rig paused seen
+      signIn r
+      let dir ← runDir
+      IO.FS.writeFile (dir / "run-7.running") ""
+      IO.FS.writeFile (dir / "run-7.md") "# base: lib#5\n\nThe first **step**.\n"
+      seen.set #[]
+      let first := bodyOf (← r.browser.get (links.run 7))
+      ensure (has first "The first" && has first (links.stopRun 7)) s!"the page: {first}"
+      ensure ((← seen.get).any (· == ("/admin/runs/7/log", "Bearer admin"))) s!"the dispatcher saw {← seen.get}"
+      -- What the page asks for again while the run is under way.
+      IO.FS.writeFile (dir / "run-7.md") "# base: lib#5\n\nThe first **step**.\n\nA later one.\n"
+      ensure (has (bodyOf (← r.browser.get (links.run 7))) "A later one") "the later output isn't shown"
+      IO.FS.removeFile (dir / "run-7.running")
+      let ended := bodyOf (← r.browser.get (links.run 7))
+      ensure (has ended "A later one" && has ended "completed" && !has ended (links.stopRun 7)) s!"the ended run: {ended}"
+      IO.FS.removeFile (dir / "run-7.md")),
+   ("a run that doesn't exist, or whose log hasn't arrived, says so", do
+      let r ← rig paused seen
+      signIn r
+      ensure (has (bodyOf (← r.browser.get (links.run 8))) "no such run") "run 8"
+      let dir ← runDir
+      IO.FS.writeFile (dir / "run-7.running") ""
+      ensure (has (bodyOf (← r.browser.get (links.run 7))) "hasn't reached the archive yet") "run 7 with no log"
+      IO.FS.removeFile (dir / "run-7.running")),
    ("the stylesheet is served as CSS alone, which a browser refusing to sniff needs", do
       let r ← rig paused seen
       let resp ← r.browser.get links.style

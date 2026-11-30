@@ -106,15 +106,23 @@ def run (e : Env) (id : Nat) (triggers : List String) : IO Unit := do
   let stamp ← shell "date" ["-u", "+%Y%m%d-%H%M%S"]
   IO.FS.createDirAll (e.logs / "runs")
   let logPath := e.logs / "runs" / s!"{stamp}-{session.take 8}.md"
+  -- The archive's copy is written as the run goes, so that the web UI can show it, through the
+  -- dispatcher, while the run is under way and after the workspace's copy is gone.
+  let archived := e.archive / "runs" / s!"{stamp}-{session}.md"
+  let archiveH ← try
+      IO.FS.createDirAll (e.archive / "runs")
+      some <$> IO.FS.Handle.mk archived .write
+    catch err => do log s!"couldn't write {archived}: {err}"; pure none
   let name := (s!"{e.agent}: {", ".intercalate triggers}".take 120).toString
   discard <| e.dispatcher.call .post s!"/runs/{id}/start"
-    (some (Json.mkObj [("session_id", toJson session), ("log", toJson logPath.toString)]))
+    (some (Json.mkObj [("session_id", toJson session), ("log", toJson logPath.toString),
+      ("archived_log", if archiveH.isSome then toJson archived.toString else .null)]))
   let header := s!"# {name}\n\nRun {id}, session `{session}`, started {← nowIso}.\n\n" ++
     String.join (triggers.map (s!"- {·}\n")) ++ "\n---\n\n"
   let logH ← IO.FS.Handle.mk logPath .write
   let current ← IO.FS.Handle.mk (e.logs / "current.md") .write
   let write (t : String) : IO Unit := do
-    for h in [logH, current] do h.putStr t; h.flush
+    for h in [logH, current] ++ archiveH.toList do h.putStr t; h.flush
   write header
   log s!"run {id} started: {", ".intercalate triggers}"
   let actions := e.state / s!"actions-{id}"
@@ -183,7 +191,8 @@ def run (e : Env) (id : Nat) (triggers : List String) : IO Unit := do
     ("turns", (r.getObjVal? "num_turns").toOption.getD .null), ("denied", Json.arr denied.toArray),
     ("session_id", toJson session), ("log", toJson logPath.toString), ("forge_actions", toJson forgeActions),
     ("transcript", toJson ((transcript.map (·.toString)).getD "")), ("in_extension", toJson (decide (rewritten > 0))),
-    ("archived_log", toJson (← archiveFile e logPath s!"runs/{stamp}-{session}.md")),
+    ("archived_log", toJson (← if archiveH.isSome then pure archived.toString
+      else archiveFile e logPath s!"runs/{stamp}-{session}.md")),
     ("archived_transcript", toJson (← match transcript with
       | some t => archiveFile e t s!"runs/{stamp}-{session}.jsonl"
       | none => pure ""))]

@@ -452,7 +452,7 @@ def endRun (agent : String) (runId : Nat) (r : Json) : D Bool := do
   let inExt := ((r.getObjVal? "in_extension").toOption.bind (·.getBool?.toOption)).getD false
   let denied := ((r.getObjVal? "denied").toOption.getD (.arr #[])).compress
   exec "UPDATE runs SET ended=?, outcome=?, cost=?, turns=?, denied=?, session_id=?, log=?, transcript=?,
-    in_extension=?, forge_changes=?, archived_log=?, archived_transcript=? WHERE id=?"
+    in_extension=?, forge_changes=?, archived_log=COALESCE(NULLIF(?, ''), archived_log), archived_transcript=? WHERE id=?"
     [t, outcome, Val.opt cost, Val.opt turns, denied, Val.opt (jsonStr r "session_id"), Val.opt (jsonStr r "log"),
      Val.opt (jsonStr r "transcript"), inExt, changes, Val.opt (jsonStr r "archived_log"),
      Val.opt (jsonStr r "archived_transcript"), runId]

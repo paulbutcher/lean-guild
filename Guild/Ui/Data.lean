@@ -168,11 +168,34 @@ structure Event where
   at_ : String
   who : String
   text : String
+  /-- The run an entry is about: its id is `r<run>s` or `r<run>e`. -/
+  run : Option Nat := none
 
 def events (j : Json) : List Event :=
   match j with
-  | .arr xs => xs.toList.map fun e => { at_ := field e "at" "", who := field e "who" "", text := field e "text" "" }
+  | .arr xs => xs.toList.map fun e =>
+    let id := field e "id" ""
+    { at_ := field e "at" "", who := field e "who" "", text := field e "text" "",
+      run := if id.startsWith "r" then ((id.drop 1).dropEnd 1).toString.toNat? else none }
   | _ => []
+
+/-- A run and its log, as far as its runner has written it. -/
+structure RunLog where
+  found : Bool
+  id : Nat
+  agent : String
+  running : Bool
+  outcome : Option String
+  started : Option String
+  ended : Option String
+  triggers : List String
+  /-- `none` until the log reaches the archive. -/
+  log : Option String
+
+def RunLog.ofJson (j : Json) : RunLog :=
+  { found := flag j "found", id := field j "run" 0, agent := field j "agent" "", running := flag j "running",
+    outcome := field? j "outcome", started := field? j "started", ended := field? j "ended",
+    triggers := field j "triggers" [], log := field? j "log" }
 
 structure Verdict where
   by_ : String

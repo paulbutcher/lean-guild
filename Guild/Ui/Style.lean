@@ -94,6 +94,10 @@ def stylesheet : Stylesheet := [
     backgroundColor.var raised, margin (.three (px 8) 0 (px 16))],
   rule [descendant (class_ "brake") (tag "ul")] [margin 0],
   rule [class_ "summary"] [fontSize (px 17)],
+  -- A run's log: its commands and results wrap rather than run off the page.
+  rule [descendant (class_ "log") (tag "pre")] [whiteSpace .preWrap, padding (.two (px 8) (px 12)),
+    backgroundColor.var raised, borderRadius (px 6)],
+  rule [descendant (class_ "log") (tag "summary")] [cursor .pointer, color.var muted],
   rule [class_ "error", class_ "failed"] [color.var (.named "stop-fg")]]
 
 end Guild.Ui
