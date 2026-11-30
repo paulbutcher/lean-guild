@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.16.0
+
+- macOS jobs share the Lean toolchains in `~/.guild-macos/toolchains` on the Mac, where elan installs each the first time a job needs it, so `scripts/macos-runner.sh image` takes no toolchains: rebuild the image once, without them, and drop any list kept for it.
+
 ## v0.15.0
 
 - The ledger records why an agent's queued work hasn't started, as intervals with the value that decided each (pause, drain, a stopped agent, a back-off, the cap, the debounce or a silent runner), beside pause, drain and stops and the quiet decisions, and the status, agents page and activity show them.
