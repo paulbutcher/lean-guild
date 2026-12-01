@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.18.1
+
+- `scripts/macos-runner.sh run` shows each job's registration, the task it takes and how it ended, and keeps each job's log in `~/.guild-macos/logs/`, the newest 20, since the VM goes with its job; rebuild the image for the VM's own steps.
+
 ## v0.18.0
 
 - The macOS runner runs only a repository's GPU suite (`gpu` in its configuration, run alone by its test driver when `GUILD_GPU=1`), for a pull request that changes what its `test/gpu-paths` lists or a push to `main` that hasn't passed it already, and an older `main` run passes once `main` has moved on; only that repository's owner is told of it.
