@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.18.2
+
+- A `macos` job whose commit is no longer its pull request's head, as well as `main`'s, passes at once, and one already running stops its GPU suite when the head moves, so a superseded head no longer holds the Mac.
+
 ## v0.18.1
 
 - `scripts/macos-runner.sh run` shows each job's registration, the task it takes and how it ended, and keeps each job's log in `~/.guild-macos/logs/`, the newest 20, since the VM goes with its job; rebuild the image for the VM's own steps.
