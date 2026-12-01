@@ -297,7 +297,7 @@ if wants 5; then
     '{branch: "main", message: "Conventions", files: [{operation: "create", path: "CLAUDE.md", content: $c}]}')" >/dev/null
   gate() { dc run --rm -T tools test-gate "$@" </dev/null 2>/dev/null | grep -E '^(PASS|FAIL|INFO)' || true; }
   gate start
-  s=0; scripts/setup-repo.sh testbed-base 2 >/dev/null 2>&1 || s=$?
+  s=0; scripts/setup-repo.sh --review testbed-base 2 >/dev/null 2>&1 || s=$?
   [ "$s" = 3 ] || fail "setup exited $s"
   gate merge-setup
   s=0; scripts/setup-repo.sh testbed-base 2 >/dev/null 2>&1 || s=$?

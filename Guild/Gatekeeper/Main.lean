@@ -7,7 +7,9 @@ module
 import Guild.Gatekeeper.Service
 
 /-! The gatekeeper's command line. With no arguments it serves; `plan` says what a release would be;
-`release --human` is the human's own release, run with the human's token in `TOKEN_FILE`.
+`release --human` is the human's own release, and `land --human` merges the human's repository setup pull
+requests once their CI succeeds, for at most `SETUP_WAIT_SECONDS` (3600); both run with the human's
+token in `TOKEN_FILE`.
 
 Its settings come from the environment: `FORGE_ORG` and `COORDINATOR` (the coordinator's account),
 and optionally `FORGE_URL`, `GATEKEEPER_ACCOUNT`, `GATEKEEPER_WORKFLOW`, `GATEKEEPER_SWEEP_SECONDS`,
@@ -18,7 +20,8 @@ open Guild Guild.Forge Guild.Gatekeeper Json
 def usage : String :=
   "usage: guild-gatekeeper                        serve: approve on CI, answer the coordinator\n" ++
   "       guild-gatekeeper plan <repo>            what a release of <repo> would be, as JSON\n" ++
-  "       guild-gatekeeper release --human <repo> <note> [<issue>...]"
+  "       guild-gatekeeper release --human <repo> <note> [<issue>...]\n" ++
+  "       guild-gatekeeper land --human <repo> <n> [<repo> <n>...]  merge setup pull requests on CI"
 
 def opt (name default : String) : IO String := do return (← IO.getEnv name).getD default
 
@@ -78,4 +81,17 @@ public def main (args : List String) : IO UInt32 := do
     | .ok (.ok r) => printJson r.json; return 0
     | .ok (.error m) => IO.eprintln s!"Not released: {m}"; return 1
     | .error err => IO.eprintln s!"The forge: {err}"; return 1
+  | "land" :: "--human" :: rest =>
+    let rec pairs : List String → Option (List (Repo × Nat))
+      | repo :: n :: more => do return (repo, ← n.toNat?) :: (← pairs more)
+      | [] => some []
+      | [_] => none
+    let some pulls := pairs rest | IO.eprintln usage; return 2
+    let wait ← opt "SETUP_WAIT_SECONDS" "3600"
+    let some wait := wait.toNat? | IO.eprintln s!"SETUP_WAIT_SECONDS isn't a number of seconds: {wait}"; return 2
+    let every := 15
+    let out ← land (← env) pulls (wait / every) (IO.sleep (every * 1000).toUInt32)
+    for ((repo, n), r) in out do
+      IO.println s!"{repo}#{n}: {match r with | none => "merged" | some why => s!"left open: {why}"}"
+    return if out.all (·.2.isNone) then 0 else 3
   | _ => IO.eprintln usage; return 2

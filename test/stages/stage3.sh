@@ -77,7 +77,7 @@ n="$(scripts/bootstrap.sh 2>/dev/null | tail -1)"
 [ "$n" = 0 ] && pass "re-running bootstrap changes nothing" || fail "re-running bootstrap made $n change(s)"
 tools test-push-fixtures </dev/null >/dev/null
 # 3: it opened a pull request with the files a level needs.
-s=0; scripts/setup-repo.sh >/dev/null || s=$?
+s=0; scripts/setup-repo.sh --review >/dev/null || s=$?
 [ "$s" = 0 ] || [ "$s" = 3 ] && pass "setup-repo set up every repository" || fail "setup-repo exited $s"
 bound="$(dc port ports 3000)"
 case "$bound" in

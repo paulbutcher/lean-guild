@@ -65,6 +65,28 @@ def targets (org : String) (h : Hook) : List (Repo × Option Nat) :=
     | .push ref => if ref == "refs/heads/main" then [(h.repo, none)] else []
     | .other _ _ => []
 
+/-! ## The human's setup pull requests -/
+
+/-- What to do next about a pull request of the human's repository setup. -/
+inductive Landing where
+  | wait
+  | merge (head : String)
+  | merged
+  | left (why : String)
+  deriving BEq, Repr
+
+/-- It merges once the CI workflow's run for its head succeeded, like an approval; a head without
+the workflow has no CI to wait for. -/
+def landing (workflow : String) (p : Pull) (hasWorkflow : Bool) (runs : List Run) (jobs : List JobRun) :
+    Landing :=
+  if p.merged then .merged
+  else if !p.isOpen then .left "it was closed"
+  else if !hasWorkflow then .merge p.headSha
+  else match ci workflow runs jobs with
+    | .success => .merge p.headSha
+    | .failure | .failing => .left s!"its checks failed: {ciDetail jobs}"
+    | .none | .running => .wait
+
 /-! ## Releases -/
 
 def digits? (s : String) : Option Nat :=

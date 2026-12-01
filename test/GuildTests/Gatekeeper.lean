@@ -27,6 +27,18 @@ theorem ci_success (w : String) (rs : List Run) (js : List JobRun) (h : ci w rs 
   · refine ⟨?_, h⟩
     rename_i hc; revert hc; cases rs.any (·.workflow == w) <;> simp
 
+/-- A setup pull request with the CI workflow merges only once its CI succeeded. -/
+theorem landing_merges_on_success (w : String) (p : Pull) (rs : List Run) (js : List JobRun) (h : String)
+    (m : landing w p true rs js = .merge h) : ci w rs js = .success := by
+  unfold landing at m
+  split at m
+  · cases m
+  split at m
+  · cases m
+  split at m
+  · contradiction
+  split at m <;> first | assumption | cases m
+
 theorem targets_other (org : String) (h : Hook) (o : h.owner.toLower != org.toLower) :
     targets org h = [] := by
   simp [targets, o]
@@ -215,6 +227,36 @@ def approvalCases : List (String × (System.FilePath → T Unit)) :=
       enqueue w.st .sweep
       ensure ((← w.st.queue.atomically get).toList == [.look "lib" (some 3), .sweep]) "the queue repeats a job")]
 
+/-- The human's setup pull request in a protected repository, and `land` run on it as the human. -/
+def setupLanded (w : World) (repo workflow : String) : T (Nat × List ((Repo × Nat) × Option String)) := do
+  let human := w.as "human"
+  lift (Fake.protect w.ref repo { approvals := 1, approvers := ["human"], contexts := [] })
+  let files := (if workflow.isEmpty then [] else [(".forgejo/workflows/checks.yml", workflow)]) ++ [("setup.txt", "set up")]
+  discard <| lift (human.commit repo { branch := "kit/setup", start := some "main", message := "setup", files })
+  let n ← lift (human.createPull repo { head := "kit/setup", title := "setup" })
+  let out ← land { w.env with forge := human } [(repo, n)] 2 (pure ())
+  return (n, out)
+
+def merged (w : World) (repo : Repo) (n : Nat) : T Bool := do
+  return ((← lift ((w.as "human").pull repo n)).map (·.merged)).getD false
+
+def landCases : List (String × (System.FilePath → T Unit)) :=
+  [("the human's setup pull request merges past main's protection once its CI succeeds", fun dir => do
+      let w ← world 1 dir
+      let (n, out) ← setupLanded w "lib" passing
+      ensure (out == [(("lib", n), none)]) s!"it came to {repr out}"
+      ensure (← merged w "lib" n) "it isn't merged"),
+   ("one whose CI failed is left open, saying so", fun dir => do
+      let w ← world 1 dir
+      let (n, out) ← setupLanded w "lib" failing
+      ensure (out.all fun (_, r) => r.any (·.startsWith "its checks failed")) s!"it came to {repr out}"
+      deny (← merged w "lib" n) "it merged"),
+   ("one in a repository without CI merges at once", fun dir => do
+      let w ← world 1 dir
+      discard <| lift ((w.as "owner").commit "the-tool" { branch := "main", message := "start", files := [("README.md", "tool")] })
+      let (n, out) ← setupLanded w "the-tool" ""
+      ensure (out == [(("the-tool", n), none)]) s!"it came to {repr out}")]
+
 def releaseCases : List (String × (System.FilePath → T Unit)) :=
   [("at level 3 it releases, ending what isn't a request", fun dir => do
       let w ← world 3 dir
@@ -321,7 +363,7 @@ def run (name : String) (t : T Unit) : IO Bool := do
 def check : IO Bool := do
   let mut ok := true
   for (name, t) in webhookCases do ok := (← run name t) && ok
-  for (name, t) in approvalCases ++ releaseCases ++ httpCases do
+  for (name, t) in approvalCases ++ landCases ++ releaseCases ++ httpCases do
     ok := (← run name (t (← scratch))) && ok
   let name := "a version's tag reads back as the version"
   match ← Fuel.checkIO (∀ x y z, tagReadsBack x y z = true) { numInst := 1000 } with

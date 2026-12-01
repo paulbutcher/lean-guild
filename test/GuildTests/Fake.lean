@@ -373,6 +373,18 @@ def as (ref : IO.Ref World) (who : String) : Forge where
       setRepo (← doMerge r i p who time)
       return .merged
     return .refused "Not all required status checks successful, or not enough approvals"
+  -- Merged as a fast-forward, which is all the fake knows how to do.
+  forceMerge repo n head := run ref do
+    let r ← repoOf repo
+    let i ← itemOf r n
+    let p ← pullOf i
+    unless (← get).admins.contains who do return .refused "you are not a repository admin"
+    unless i.isOpen do return .refused "the pull request is closed"
+    unless p.headSha == head do return .refused "the head has changed"
+    if r.protection.any (·.mergers.any (!·.contains who)) then
+      return .refused "you are not allowed to merge this pull request"
+    setRepo (← doMerge r i p who (← tick))
+    return .merged
   cancelMerge repo n := run ref do
     let r ← repoOf repo
     let i ← itemOf r n

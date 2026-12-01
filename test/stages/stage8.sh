@@ -140,7 +140,7 @@ until_true 120 sh -c "curl -sS -b '$jar' -H 'Accept: application/json' '$site/' 
 echo "== testbed-base at level 2, with a scheduled merge"
 gate() { dc run --rm -T tools test-gate "$@" </dev/null 2>/dev/null | grep -E '^(FAIL)' || true; }
 gate start
-scripts/setup-repo.sh testbed-base 2 >/dev/null 2>&1 || true
+scripts/setup-repo.sh --review testbed-base 2 >/dev/null 2>&1 || true
 gate merge-setup
 gate quick-ci
 as base POST /repos/testorg/testbed-base/contents "$(jq -nc --arg c "$(printf 'A change.\n' | base64 -w0)" \

@@ -375,6 +375,9 @@ structure Forge where
   /-- A fast-forward merge that deletes its branch, or with `schedule`, one when checks succeed: main's
   head becomes the commit CI passed, so it needs no second run. -/
   merge : Repo → Nat → (schedule : Bool) → M MergeResult
+  /-- A squash merge past `main`'s protection, as a repository admin may, if the head is still
+  `head`, deleting its branch. -/
+  forceMerge : Repo → Nat → (head : String) → M MergeResult
   cancelMerge : Repo → Nat → M Unit
   /-- Who may merge into a protected `main`: only the accounts named, or with `none`, whoever its
   protection otherwise lets. Nothing for an unprotected `main`. -/

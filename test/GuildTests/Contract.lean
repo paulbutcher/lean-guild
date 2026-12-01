@@ -179,6 +179,27 @@ def narrowedMergers (e : Env) : T Unit := do
   let r ← mergeNow e n
   ensure (r == .merged) s!"with the list restored, merging gave {repr r}"
 
+def forcedMerge (e : Env) : T Unit := do
+  let (n, sha) ← openPull e "forced"
+  lift (e.setStatus sha .pending)
+  let mut r := MergeResult.tryLater
+  for _ in List.range e.patience do
+    r ← lift (e.owner.forceMerge e.repo n sha)
+    unless r == .tryLater do break
+    settle e
+  ensure (r != .merged) "a writer forced a merge"
+  let other := String.ofList (List.replicate 40 '0')
+  for _ in List.range e.patience do
+    r ← lift (e.admin.forceMerge e.repo n other)
+    unless r == .tryLater do break
+    settle e
+  ensure (r != .merged) "an admin's forced merge went ahead at a head it didn't name"
+  for _ in List.range e.patience do
+    r ← lift (e.admin.forceMerge e.repo n sha)
+    unless r == .tryLater do break
+    settle e
+  ensure (r == .merged) s!"an admin's forced merge without approval or CI gave {repr r}"
+
 def failingWorkflow : String :=
   "on: [push]\njobs:\n  fail:\n    runs-on: docker\n    steps:\n      - run: exit 1\n"
 
@@ -269,6 +290,7 @@ def checks : List (String × (Env → T Unit)) :=
    ("a merge scheduled while CI runs fires when it passes", scheduledFires),
    ("a merge scheduled once everything passed never fires", scheduledStuck),
    ("only the listed mergers merge, until the list is lifted", narrowedMergers),
+   ("an admin merges past protection, only at the head it names", forcedMerge),
    ("re-runs are counted from the forge", reruns),
    ("a merge names its commit, and a comparison what each commit since a tag changed", compared),
    ("the timeline says who assigned and unassigned whom", assignments),

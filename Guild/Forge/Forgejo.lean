@@ -548,6 +548,15 @@ def connect (c : Conn) : Forge where
       | 405 => if ((message text).toLower.splitOn "try again later").length > 1 then .tryLater
                else .refused (message text)
       | _ => .refused (message text)
+  forceMerge repo n head := do
+    let body := Json.mkObj [("Do", toJson "squash"), ("force_merge", toJson true),
+      ("head_commit_id", toJson head), ("delete_branch_after_merge", toJson true)]
+    let (status, text) ← send c .post (repoPath c repo ++ s!"/pulls/{n}/merge") [] (some body)
+    return match status with
+      | 200 => .merged
+      | 405 => if ((message text).toLower.splitOn "try again later").length > 1 then .tryLater
+               else .refused (message text)
+      | _ => .refused (message text)
   cancelMerge repo n := do
     discard <| write c .delete (repoPath c repo ++ s!"/pulls/{n}/merge") none [204]
   mergers repo who := do

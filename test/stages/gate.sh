@@ -107,18 +107,27 @@ g_start() {
 # The human merges the setup's pull request, as an admin may without an approval.
 g_merge_setup() {
   TOKEN="$(token_of human)"
-  local n
-  n="$(call 200 GET "/repos/$ORG/$G/pulls?state=open&limit=50" | jq -r '[.[] | select(.head.ref | startswith("kit/setup-level-2"))][0].number // empty')"
-  [ -n "$n" ] || { g_fail "setup opened no pull request for level 2"; g_done; return; }
-  local i s
-  # Forgejo answers "try again later" while it checks that a new pull request merges cleanly.
-  for i in 1 2 3 4 5 6 7 8 9 10; do
-    s="$(api POST "/repos/$ORG/$G/pulls/$n/merge" '{"Do":"squash","force_merge":true,"delete_branch_after_merge":true}')"
-    [ "$s" = 200 ] && break
-    sleep 3
-  done
-  [ "$s" = 200 ] && g_pass "the human merged the setup's pull request (#$n)" \
-    || g_fail "couldn't merge the setup's pull request ($s): $(head -c 200 "$RESP")"
+  local n merged
+  # Merged already, by the setup itself, unless it ran with --review.
+  merged="$(call 200 GET "/repos/$ORG/$G/pulls?state=closed&limit=50" \
+    | jq -c '[.[] | select((.head.ref | startswith("kit/setup-level-2")) and .merged)][0] // empty')"
+  if [ -n "$merged" ]; then
+    jq -e --arg h "$HUMAN_USER" '.merged_by.login == $h' <<<"$merged" >/dev/null \
+      && g_pass "the setup merged its pull request (#$(jq -r .number <<<"$merged")) as $HUMAN_USER" \
+      || g_fail "the setup's pull request was merged by $(jq -r .merged_by.login <<<"$merged")"
+  else
+    n="$(call 200 GET "/repos/$ORG/$G/pulls?state=open&limit=50" | jq -r '[.[] | select(.head.ref | startswith("kit/setup-level-2"))][0].number // empty')"
+    [ -n "$n" ] || { g_fail "setup opened no pull request for level 2"; g_done; return; }
+    local i s
+    # Forgejo answers "try again later" while it checks that a new pull request merges cleanly.
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      s="$(api POST "/repos/$ORG/$G/pulls/$n/merge" '{"Do":"squash","force_merge":true,"delete_branch_after_merge":true}')"
+      [ "$s" = 200 ] && break
+      sleep 3
+    done
+    [ "$s" = 200 ] && g_pass "the human merged the setup's pull request (#$n)" \
+      || g_fail "couldn't merge the setup's pull request ($s): $(head -c 200 "$RESP")"
+  fi
   call 200 GET "/repos/$ORG/$G/branch_protections/main" \
     | jq -e --arg h "$HUMAN_USER" '(.approvals_whitelist_username | sort) == (["gatekeeper", "conformance", $h] | sort)
              and .block_on_official_review_requests and .dismiss_stale_approvals' >/dev/null \

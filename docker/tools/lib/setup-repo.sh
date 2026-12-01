@@ -3,9 +3,9 @@
 
 # kit setup-repo REPO LEVEL: apply an autonomy level's Forgejo settings to one of the
 # project's repositories, then check the files the level depends on and, if they differ,
-# open a pull request (as the human) that makes them right, for the human to review and
-# merge. Safe to re-run: a later run updates that pull request rather than opening
-# another. Exits 3 while the files still need that pull request merged.
+# open a pull request (as the human) that makes them right, printing its repository and number
+# for the caller to merge or leave for review. Safe to re-run: a later run updates that pull
+# request rather than opening another. Exits 3 while the files still need that pull request merged.
 #
 # Settings it applies:
 #   - the labels the protocol uses;
@@ -178,15 +178,15 @@ check_files() {
       "(no reply needed)" "" \
       "Made by the kit's repository setup: the files autonomy level $level needs." "" \
       "$(jq -r '.[] | "- \(.operation) `\(.path)`"' <<<"$ops")" "" \
-      "These files are code-owned by you, so the kit proposes them rather than committing them. Review and merge; as an admin you can merge without an approval. Running the setup again updates this pull request.")"
+      "These files are code-owned by you, so the kit changes them through a pull request: its setup merges it as you once its CI succeeds, or with \`--review\` leaves it for you to review and merge, which as an admin you can do without an approval. Running the setup again updates it.")"
     pr="$(call 201 POST "/repos/$ORG/$repo/pulls" "$(jq -nc --arg b "$branch" --arg l "$level" --arg body "$body" \
       '{head: $b, base: "main", title: "Set up for autonomy level \($l)", body: $body}')")"
     n="$(jq -r .number <<<"$pr")"
     url="$(jq -r .html_url <<<"$pr")"
     changed "$repo: opened pull request #$n"
   fi
-  log ""
-  log "Review and merge it, then run this again: $url"
+  log "  $url"
+  printf '%s %s\n' "$repo" "$n"
   return 3
 }
 

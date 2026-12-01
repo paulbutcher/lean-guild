@@ -90,6 +90,42 @@ def consider (e : Env) (st : State) (repo : Repo) (p : Pull) : M Unit := do
   e.forge.review repo p.number .approve body p.headSha
   e.log s!"approved {repo}#{p.number} at {p.headSha.take 12}"
 
+/-- Merges the human's setup pull requests as the human, each once its CI succeeds, checking all of
+them each round for at most `rounds` more rounds: what each came to, `none` for merged, else why it
+was left open. A forge error leaves a pull request waiting for the next round. -/
+def land (e : Env) (pulls : List (Repo × Nat)) (rounds : Nat) (pause : IO Unit) :
+    IO (List ((Repo × Nat) × Option String)) := do
+  let mut waiting := pulls
+  let mut out := []
+  for round in List.range (rounds + 1) do
+    let mut still := []
+    for (repo, n) in waiting do
+      let step : M (Option (Option String)) := do
+        let some p ← e.forge.pull repo n | return some (some "it doesn't exist")
+        let has := (← e.forge.file repo s!".forgejo/workflows/{e.workflow}" p.headSha).isSome
+        let (runs, jobs) ← e.forge.jobRuns repo p.headSha
+        match landing e.workflow p has runs jobs with
+        | .wait => return none
+        | .merged => return some none
+        | .left why => return some (some why)
+        | .merge head =>
+          match ← e.forge.forceMerge repo n head with
+          | .merged => return some none
+          | .scheduled | .tryLater => return none
+          | .refused m =>
+            let moved := (← e.forge.pull repo n).any (·.headSha != head)
+            return if moved then none else some (some s!"the forge refused the merge: {m}")
+      match ← step.run with
+      | .ok (some r) => out := out ++ [((repo, n), r)]
+      | .ok none => still := still ++ [(repo, n)]
+      | .error err =>
+        e.log s!"{repo}#{n}: {err}"
+        still := still ++ [(repo, n)]
+    waiting := still
+    if waiting.isEmpty || round == rounds then break
+    pause
+  return out ++ waiting.map fun k => (k, some "its checks didn't finish in time")
+
 /-- A pull request, or every open one, if the repository is at level 2 or 3. -/
 def check (e : Env) (st : State) (repo : Repo) (n : Option Nat) : M Unit := do
   if (← levelOf e st repo) < 2 then return

@@ -384,6 +384,7 @@ def Env.forgetWrites (e : Env) : Env :=
       requestReviewers := fun r n ws => after r n (f.requestReviewers r n ws),
       review := fun r n v b c => after r n (f.review r n v b c),
       merge := fun r n s => after r n (f.merge r n s),
+      forceMerge := fun r n h => after r n (f.forceMerge r n h),
       cancelMerge := fun r n => after r n (f.cancelMerge r n) } }
 
 end Guild.Dispatcher
