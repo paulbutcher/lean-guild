@@ -9,8 +9,10 @@
 # For run, KIT_ENV names the deployment's settings, for FORGE_PORT and STATE_DIR; FORGE_HOST_PORT
 # replaces the port where the forge is reached through another, such as a dev container's forwarded
 # one. The image is the Mac's, for any deployment: MACOS_BASE is the Tart image it starts from,
-# MACOS_IMAGE its name, and MACOS_DIR (~/.guild-macos) holds the key that logs in to it and the Lean
-# toolchains every job shares, which elan installs there the first time a job needs one.
+# MACOS_IMAGE its name, and MACOS_DIR (~/.guild-macos) holds the key that logs in to it, the Lean
+# toolchains every job shares, which elan installs there the first time a job needs one, and the
+# newest 20 jobs' logs, in logs/. run shows each job's registration, the task it takes and how it
+# ends; MACOS_LOG=all shows every line.
 set -euo pipefail
 kit="$(cd "$(dirname "$0")/.." && pwd)"
 die() { echo "macos-runner: $*" >&2; exit 1; }
@@ -35,6 +37,27 @@ address() {
     sleep 2
   done
   die "$vm never answered ssh at $ip"
+}
+
+# The job's lines worth knowing as it goes: the VM's own (`guild:`), registering, the task taken
+# and its repository, and the runner's warnings and errors; not the job's output.
+worth() {
+  case "$1" in
+    guild:*|*"Runner registered"*|*"fetched one task"*|*" repo is "*|*level=warn*|*level=error*|*level=fatal*) return 0 ;;
+  esac
+  return 1
+}
+
+# follow VM IP FILE: the VM's job.log, kept in FILE as it comes, since the VM and its copy go when
+# the job ends; its lines worth knowing logged, or every line with MACOS_LOG=all.
+follow() {
+  local vm="$1" ip="$2" file="$3" line
+  ssh "${ssh_opts[@]}" -o ServerAliveInterval=30 "admin@$ip" 'touch runner/job.log; exec tail -n +1 -F runner/job.log' \
+      </dev/null 2>/dev/null |
+    while IFS= read -r line; do
+      printf '%s\n' "$line" >> "$file"
+      if [ "${MACOS_LOG:-}" = all ] || worth "$line"; then log "$vm: $line"; fi
+    done
 }
 
 stop_vm() {
@@ -94,8 +117,9 @@ cmd_run() {
   [ -s "$secret" ] || die "no $secret: set MACOS_RUNNER=on in $KIT_ENV, then run scripts/up.sh and scripts/bootstrap.sh"
   [ -s "$key" ] && tart list --quiet 2>/dev/null | grep -qx "$image" || die "no $image image: run scripts/macos-runner.sh image first"
   mkdir -p "$toolchains"
-  local vm="$image-job" ip tunnel= vmpid started config
-  trap '[ -z "$tunnel" ] || kill "$tunnel" 2>/dev/null; stop_vm "$vm"; exit 0' INT TERM
+  local vm="$image-job" ip tunnel= vmpid started config file follower= logs="$dir/logs"
+  mkdir -p "$logs"
+  trap '[ -z "$tunnel" ] || kill "$tunnel" 2>/dev/null; [ -z "$follower" ] || kill "$follower" 2>/dev/null; stop_vm "$vm"; exit 0' INT TERM
   config="log:
   level: info
 runner:
@@ -122,10 +146,15 @@ runner:
     tunnel=$!
     on "$ip" 'mkdir -p runner && cat > runner/secret' < "$secret"
     on "$ip" 'cat > runner/config.tmp && mv runner/config.tmp runner/config.yml' <<<"$config"
-    log "$vm is waiting for a macos job"
+    file="$logs/$(date -u +%Y%m%d-%H%M%S).log"
+    follow "$vm" "$ip" "$file" &
+    follower=$!
+    log "$vm has the runner's files; its job's log is $file"
     wait "$vmpid" || true
-    kill "$tunnel" 2>/dev/null || true
+    kill "$tunnel" "$follower" 2>/dev/null || true
     log "$vm is done ($(( $(date +%s) - started ))s); a fresh one takes its place"
+    # The newest 20 jobs' logs.
+    ls -1t "$logs"/*.log 2>/dev/null | tail -n +21 | while IFS= read -r old; do rm -f "$old"; done
     # A VM that stops at once is broken, not busy: don't spin.
     [ $(( $(date +%s) - started )) -ge 60 ] || sleep 30
   done
