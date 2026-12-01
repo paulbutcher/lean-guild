@@ -1,0 +1,7 @@
+# What the GPU suite depends on: shell patterns for whole paths, * crossing directories.
+WebbedUi.lean
+Tests.lean
+test/*
+lakefile.toml
+lake-manifest.json
+lean-toolchain

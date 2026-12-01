@@ -54,7 +54,7 @@ def browser : Project where
       coordination := "webbed-coordination"
       repositories :=
         [{ name := "webbed-coordination" },
-         { name := "webbed-ui" },
+         { name := "webbed-ui", gpu := true },
          { name := "webbed-site", dependsOn := ["webbed-ui"] }]
       agents :=
         [{ name := "coordinator", kind := .coordinator, owns := some "webbed-coordination",

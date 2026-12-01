@@ -1,8 +1,9 @@
 @@ tools
 - Headless Chromium, for browser tests through Playwright (`PLAYWRIGHT_BROWSERS_PATH` is set). Pin `playwright` in `test/package.json` at exactly {{PLAYWRIGHT}}, the version installed here and in CI, and never run `playwright install`: browsers can't be downloaded.
-{{#macos}}
-- CI's `macos` job runs your browser tests on a Mac's GPU, in the browsers its `GUILD_BROWSERS` names: `safari` through `safaridriver`, and `webkit` and `chromium` through Playwright. There, launch Chromium with `channel: 'chromium'` and the arguments `--use-angle=metal` and `--ignore-gpu-blocklist`, or it renders in software.
-{{/macos}}
+{{#gpu}}
+- Your repository has a GPU suite: the tests that need a real GPU, which CI's `macos` job runs on a Mac, one runner for every repository. With `GUILD_GPU=1` your test driver runs that suite alone; otherwise it runs everything, as CI's Linux job does. The `macos` job runs it in the browsers its `GUILD_BROWSERS` names: `safari` through `safaridriver`, and `webkit` and `chromium` through Playwright, launching Chromium with `channel: 'chromium'` and the arguments `--use-angle=metal` and `--ignore-gpu-blocklist`, or it renders in software.
+- `test/gpu-paths` lists what the suite depends on, one shell pattern for a whole path a line, `*` crossing directories: the renderer, shaders, the browser tests and the files that pin dependencies. A pull request that changes nothing it lists has no `macos` job, and every push to `main` runs it unless its commit already passed it, so keep the file up to date as the suite's dependencies change.
+{{/gpu}}
 
 @@ toolchain
 , and Lasm's, which `npx lasm` manages
@@ -24,3 +25,8 @@
 
 @@ site-versions
  So a site, whose `API.lock` rarely changes, mostly has patch releases.
+
+@@ review
+{{#macos}}
+   In a repository with `test/gpu-paths`, check that a pull request changing what its GPU suite depends on, such as a renderer module, a shader or a browser test, keeps the file listing it: the `macos` job runs only for changes the file lists, so a change it misses is never tested on a GPU before it merges. A finding there names the path the file should list.
+{{/macos}}

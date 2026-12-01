@@ -35,6 +35,13 @@ def withConfig (p : Project) (f : Config → Config) : Config := f p.config
 def editRepo (c : Config) (name : String) (f : Repository → Repository) : Config :=
   { c with repositories := c.repositories.map (fun r => if r.name == name then f r else r) }
 
+/-- The browser project without the macOS runner, and so without its GPU suite. -/
+def noMac : Project :=
+  let c := browser.config
+  { config := { c with
+      layers := { lasm := true }
+      repositories := c.repositories.map fun r => { r with gpu := false } } }
+
 def editAgent (c : Config) (name : String) (f : Agent → Agent) : Config :=
   { c with agents := c.agents.map (fun a => if a.name == name then f a else a) }
 
@@ -64,6 +71,8 @@ def cases : List (String × Bool) :=
      reports (editAgent plain.config "base" fun a => { a with humanDecides := true }).errors "base"),
    ("a site without the Lasm layer is an error",
      reports (withConfig browser fun c => { c with layers := {} }).errors "needs the Lasm layer"),
+   ("a GPU suite without the macOS runner is an error",
+     reports (withConfig browser fun c => { c with layers := { lasm := true } }).errors "has a GPU suite, which needs the macOS runner"),
    ("an upstream tracked by no agent is an error",
      reports (withConfig browser fun c => { c with upstreams := [{ name := "x", title := "X", tracker := some "nobody" }] }).errors "nobody"),
    ("the coordination repository stays at level 1",
@@ -111,11 +120,13 @@ def cases : List (String × Bool) :=
      | .ok on, .ok off => contains on "runs-on: macos" && contains on "if: vars.MACOS_RUNNER == 'on'" &&
          !contains off "runs-on: macos"
      | _, _ => false),
-   ("only a project with the macOS runner tells its agents how Chromium reaches the Mac's GPU",
-     mentions browser browserText "widgets" "--use-angle=metal" &&
-       !mentions { browser with config := { browser.config with layers := { lasm := true } } } browserText "widgets" "--use-angle=metal" &&
-       mentions { browser with config := { browser.config with layers := { lasm := true } } } browserText "widgets" "Headless Chromium" &&
-       !mentions { browser with config := { browser.config with layers := { lasm := true } } } browserText "widgets" "be downloaded.\n\n"),
+   ("only the owner of a repository with a GPU suite is told of it",
+     (["--use-angle=metal", "GUILD_GPU=1", "test/gpu-paths"].all (mentions browser browserText "widgets" ·)) &&
+       !(["site", "coordinator"].any (mentions browser browserText · "GUILD_GPU"))),
+   ("without the macOS runner, the Lasm tools list is one list, with nothing of the Mac",
+       !mentions noMac browserText "widgets" "--use-angle=metal" &&
+       mentions noMac browserText "widgets" "Headless Chromium" &&
+       !mentions noMac browserText "widgets" "be downloaded.\n\n"),
    ("both jobs check out the same way",
      match Kit.checksYml browser.config settings with
      | .ok y => (y.splitOn "git checkout -q --detach").length == 3

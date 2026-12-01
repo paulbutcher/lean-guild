@@ -125,7 +125,8 @@ def context (p : Project) (s : Settings) (text : Text) (a : Agent) : Context :=
        ("imported", match c.forge with | .forgejo _ i => i | _ => false),
        ("reviewer", c.reviewer?.isSome), ("supervisor", c.supervisor?.isSome),
        ("milestoneReviews", !c.milestoneReviewers.isEmpty),
-       ("tracks", tracked.isSome), ("owns", a.owns.isSome)]
+       ("tracks", tracked.isSome), ("owns", a.owns.isSome),
+       ("gpu", a.owns.any fun r => c.repositories.any fun x => x.name == r && x.gpu)]
     inserts :=
       [("role", role.1)] ++ role.2.map (fun (n, b) => (s!"role:{n}", b)) ++
       (blocks text.sections).2.map (fun (n, b) => (s!"project:{n}", b)) ++

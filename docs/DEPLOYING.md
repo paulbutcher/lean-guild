@@ -36,7 +36,7 @@ A project builds a kit executable from its configuration and text (`def main := 
 
 ## The macOS runner
 
-- A configuration with `layers.macos` has a `macos` CI job: the browser tests again, in Safari, WebKit and Chrome on the Mac's GPU. It is skipped unless `MACOS_RUNNER=on`, which needs a runner on the Mac that hosts the kit.
+- A configuration with `layers.macos` has a `macos` CI job for each repository marked `gpu`: its GPU suite, the tests its test driver runs alone when `GUILD_GPU=1`, in Safari, WebKit and Chrome on the Mac's GPU. A Linux job runs it only for a pull request that changes a path the repository's `test/gpu-paths` lists, which its owner keeps, and for a push to `main` whose commit didn't pass it as a pull request's head; an older `main` commit's job passes at once once `main` has moved on. A repository without the file has no `macos` job, and repository setup says so. It is skipped unless `MACOS_RUNNER=on`, which needs a runner on the Mac that hosts the kit.
 - On that Mac, install Tart (`brew install openai/tools/tart`), set `MACOS_RUNNER=on`, run `scripts/up.sh` and `scripts/bootstrap.sh`, then `scripts/macos-runner.sh image` once, and keep `scripts/macos-runner.sh run` going: each job gets a fresh VM, which is thrown away after it. Jobs share the Lean toolchains in `~/.guild-macos/toolchains` on the Mac, as CI's `TOOLCHAIN_VOLUME` is shared on Linux: elan installs each there the first time a job needs it, so nothing names them and a Lean upgrade needs no new image.
 - At most two macOS VMs run at once on a Mac, and the job's VM comes out of what the kit has.
 

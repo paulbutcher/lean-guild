@@ -51,6 +51,9 @@ structure Repository where
   /-- The autonomy level repository setup starts it at. Afterwards its level is the forge's,
   `CODEOWNERS` on `main`, which only the human changes. -/
   level : Nat := 1
+  /-- Tests that need a real GPU, which the macOS runner runs: its test driver runs only them when
+  `GUILD_GPU=1`, and `test/gpu-paths` lists what they depend on. -/
+  gpu : Bool := false
   deriving DecidableEq, Repr, Inhabited, ToJson, FromJson
 
 /-- The repositories an agent files issues on. -/
@@ -258,7 +261,9 @@ def errors (c : Config) : List String :=
     (if r.level < 1 || r.level > 3 then [s!"repository {r.name}'s level must be 1, 2 or 3"] else []) ++
     (if r.name == c.coordination && r.level != 1 then
       [s!"{r.name} has no CI, so it stays at level 1"] else []) ++
-    (if (c.owner? r.name).isNone then [s!"repository {r.name} has no owner"] else [])) ++
+    (if (c.owner? r.name).isNone then [s!"repository {r.name} has no owner"] else []) ++
+    (if r.gpu && !c.layers.macos then [s!"repository {r.name} has a GPU suite, which needs the macOS runner (`layers.macos`)"]
+     else if r.gpu && r.name == c.coordination then [s!"{r.name} has no CI, so it has no GPU suite"] else [])) ++
   (duplicates (c.upstreams.map (·.name))).map (s!"upstream {·} is listed twice") ++
   c.upstreams.flatMap (fun u => match u.tracker with
     | some a => unknownAgent s!"upstream {u.name}'s tracker" a

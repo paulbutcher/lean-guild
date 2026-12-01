@@ -15,8 +15,9 @@
 #     dismissed, `checks*` required where there is CI;
 #   - protected tags: every tag, by the human only (and the gatekeeper at level 3).
 # Files it checks on main, code-owned by the human: the CI workflow, CODEOWNERS, the
-# request template and the pin check, from the export; and that nothing is left in
-# .github/ from GitHub, except a site's Pages workflow.
+# request template and the pin check, from the export; that nothing is left in
+# .github/ from GitHub, except a site's Pages workflow; and, for a repository with a GPU suite,
+# that it has the owner's test/gpu-paths, which it only reports.
 
 SITE_WORKFLOW=.github/workflows/pages.yml
 
@@ -141,6 +142,10 @@ file_ops() {
 # up to date if one from an earlier run is still open.
 check_files() {
   local repo="$1" level="$2" branch="kit/setup-level-$2" ops pr n url body
+  # The owner's to write, so a warning: without it the repository's GPU suite never runs.
+  if has_gpu "$repo" && [ "$(api GET "/repos/$ORG/$repo/contents/test/gpu-paths?ref=main")" != 200 ]; then
+    log "$repo has a GPU suite but no test/gpu-paths on main: its macos job doesn't run until its owner adds it."
+  fi
   ops="$(file_ops "$repo" main "$level")"
   if [ "$(jq length <<<"$ops")" = 0 ]; then
     log "$repo: its files are right for level $level."

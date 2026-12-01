@@ -78,3 +78,4 @@ repo_field() { awk -F'\t' -v r="$1" -v n="$2" '$1 == r { print $n }' /etc/kit/re
 
 has_ci() { [ "$(repo_field "$1" 3)" = 1 ]; }
 is_site() { [ "$(repo_field "$1" 4)" = 1 ]; }
+has_gpu() { [ "$(repo_field "$1" 5)" = 1 ]; }

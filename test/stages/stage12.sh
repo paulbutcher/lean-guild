@@ -183,5 +183,36 @@ status="$(get "commits/$tip/status" | jq -r .state)"
 [ "$status" = success ] && pass "and main's head reads as passed, as the gatekeeper and dispatcher need" \
   || fail "main's head's status: $status ($(get "commits/$tip/status" | jq -c '[.statuses[] | {context, status}]'))"
 
+if [ "$macos" != 1 ]; then
+  echo "== Which pull requests queue the macOS job"
+  # As if a runner served the deployment, to see what the gate on Linux decides; no job reaches a Mac.
+  variable() {
+    dc run --rm -T --no-deps --entrypoint curl tools -fsS -X PUT -H "Authorization: token $(tr -d '[:space:]' < "$state/secrets/human/token")" \
+      -H 'Content-Type: application/json' -d "{\"value\": \"$1\"}" "http://forgejo:3000/api/v1/orgs/testorg/actions/variables/MACOS_RUNNER" </dev/null
+  }
+  variable on
+  # A pull request adding FILE on BRANCH; its head becomes tip, which run_by follows.
+  pull() {
+    post "contents/$2" "$(jq -nc --arg c "$(echo "$1" | base64 -w0)" --arg b "$1" '{content: $c, message: $b, branch: "main", new_branch: $b}')" >/dev/null
+    tip="$(get "branches/$1" | jq -r .commit.id)"
+    post pulls "$(jq -nc --arg b "$1" '{head: $b, base: "main", title: $b}')" >/dev/null
+  }
+  job_of() { get "actions/runs/$(run_by pull_request | jq -r .id)/jobs" | jq -c --arg n "$1" '[(if type == "array" then . else .jobs end)[] | select(.name == $n)][0] // empty'; }
+  gated() { [ "$(job_of gpu | jq -r .status)" = success ]; }
+  pull gpu-plain notes/gpu-plain.md
+  until_true 1800 settled pull_request || true
+  [ "$(run_by pull_request | jq -r .status)" = success ] && [ "$(job_of macos | jq -r .status)" = skipped ] \
+    && grep -q "changes nothing test/gpu-paths lists" <<<"$(get "actions/jobs/$(job_of gpu | jq -r .id)/logs")" \
+    && pass "a pull request changing nothing test/gpu-paths lists has no macos job, and passes" \
+    || fail "the plain pull request: $(run_by pull_request | jq -c '{status}') $(job_of macos | jq -c '{status}'); the gate: $(get "actions/jobs/$(job_of gpu | jq -r .id)/logs" | tail -15)"
+  pull gpu-touched test/touched.txt
+  until_true 1800 gated || true
+  sleep 10
+  [ "$(job_of macos | jq -r .status)" = waiting ] \
+    && grep -q "test/touched.txt matches test/\*" <<<"$(get "actions/jobs/$(job_of gpu | jq -r .id)/logs")" \
+    && pass "one changing what it lists queues the macos job" || fail "the touching pull request: $(job_of macos | jq -c '{status}'); the gate: $(get "actions/jobs/$(job_of gpu | jq -r .id)/logs" | tail -15)"
+  variable off
+fi
+
 echo
 [ "$fails" = 0 ] && echo "Stage 12: all checks passed." || { echo "Stage 12: $fails check(s) failed."; exit 1; }

@@ -319,7 +319,7 @@ def files (p : Project) (s : Settings) (text : Protocol.Text) : Except String (L
         match a.filesOn with | .all => "*" | .only rs => ",".intercalate rs]))),
      ("repos.tsv", tsv (c.repositories.map (fun r =>
        [r.name, toString r.level, if r.name == c.coordination then "0" else "1",
-        if isSite r.name then "1" else "0"]))),
+        if isSite r.name then "1" else "0", if r.gpu then "1" else "0"]))),
      ("runner.yml", runner s),
      ("gitconfig", gitconfig c s),
      ("templates/repo/.forgejo/workflows/checks.yml", ← checksYml c s),

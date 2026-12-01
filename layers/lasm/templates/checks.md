@@ -21,6 +21,7 @@
       # (app/package-lock.json). Its packages may come from Lake's (file:
       # paths into .lake/packages), so this runs after the build.
       - name: Install Lasm
+        if: env.SUPERSEDED != '1'
         run: |
           found=
           for d in test app; do
@@ -54,12 +55,67 @@
 
 @@ macos
 
-  # The browser tests again, in Safari, WebKit and Chrome on the GPU, on a macOS runner: a Tart VM
-  # on the host, made for one job and then thrown away. Skipped where no runner serves the
-  # deployment (its MACOS_RUNNER setting).
+  # Whether the macos job runs, on Linux so that the Mac's one runner isn't queued for nothing:
+  # only in a repository with a GPU suite, which test/gpu-paths marks; then for a pull request
+  # that changes a path it lists, and for a push to main unless its commit passed the macos job
+  # as a pull request's head. Skipped where no runner serves the deployment (MACOS_RUNNER).
+  gpu:
+    if: vars.MACOS_RUNNER == 'on'
+    runs-on: docker
+    container:
+      image: {{CI_IMAGE}}
+    env:
+      TOKEN: ${{ secrets.DEPS_READ_TOKEN }}
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - name: Whether it touches the GPU suite
+        id: decide
+        run: |
+          api() { curl -fsS -u "ci-reader:$TOKEN" "$FORGE_URL/api/v1/repos/$GITHUB_REPOSITORY/$1"; }
+          # What the forge can't say, it runs: a GPU suite skipped by mistake would pass unseen.
+          run=false
+          code="$(curl -sS -o gpu-paths -w '%{http_code}' -u "ci-reader:$TOKEN" \
+            "$FORGE_URL/api/v1/repos/$GITHUB_REPOSITORY/raw/test/gpu-paths?ref=$GITHUB_SHA" || true)"
+          paths="$(cat gpu-paths 2>/dev/null || true)"
+          if [ "$code" = 404 ]; then
+            echo "No test/gpu-paths: this repository has no GPU suite."
+          elif [ "$code" != 200 ]; then
+            echo "The forge didn't give test/gpu-paths ($code), so it runs."; run=true
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # What it changes since its base, from git: CI's token reads code, not pull requests.
+            # Without file contents, since only the paths matter.
+            git config --global "http.${FORGE_URL}/.extraHeader" \
+              "Authorization: Basic $(printf 'ci-reader:%s' "$TOKEN" | base64 | tr -d '\n')"
+            git init -q gate
+            if git -C gate fetch -q --filter=blob:none "${FORGE_URL}/${GITHUB_REPOSITORY}.git" \
+                  "+${GITHUB_REF}:refs/ci/head" "+refs/heads/${GITHUB_BASE_REF:-main}:refs/ci/base" \
+                && files="$(git -C gate diff --no-renames --name-only "$(git -C gate merge-base refs/ci/base refs/ci/head)" refs/ci/head)"; then
+              # Each line is a shell pattern for a whole path, its * crossing directories.
+              while IFS= read -r f; do
+                while IFS= read -r p; do
+                  case "$p" in ''|'#'*) continue ;; esac
+                  if [[ "$f" == $p ]]; then echo "$f matches $p."; run=true; fi
+                done <<<"$paths"
+              done <<<"$files"
+              $run || echo "It changes nothing test/gpu-paths lists."
+            else
+              echo "git didn't say what it changes, so it runs."; run=true
+            fi
+          elif api "commits/$GITHUB_SHA/statuses?limit=50" |
+              jq -e '[.[] | select(.context | endswith("/ macos (pull_request)"))] | max_by(.id) | .status == "success"' >/dev/null 2>&1; then
+            echo "Its commit already passed the macos job as a pull request's head."
+          else
+            run=true
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "The GPU suite $($run && echo runs || echo "doesn't run")."
+
+  # The GPU suite, in Safari, WebKit and Chrome on the Mac's GPU: a Tart VM on the host, made for
+  # one job and then thrown away. The test driver runs only that suite when GUILD_GPU=1.
   macos:
-    needs: tested
-    if: vars.MACOS_RUNNER == 'on' && needs.tested.outputs.passed != 'true'
+    needs: gpu
+    if: needs.gpu.outputs.run == 'true'
     runs-on: macos
     env:
       TOKEN: ${{ secrets.DEPS_READ_TOKEN }}
@@ -67,16 +123,31 @@
       DEPS_REPOSITORIES: ${{ vars.DEPS_REPOSITORIES }}
       GUILD_BROWSERS: safari webkit chromium
     steps:
+      # A push to main that waited for the Mac while main moved on: the newer commit's own run
+      # covers it, so it passes at once rather than hold the queue.
+      - name: Still main's head
+        if: github.event_name == 'push'
+        run: |
+          head="$(curl -fsS -u "ci-reader:$TOKEN" "$FORGE_URL/api/v1/repos/$GITHUB_REPOSITORY/branches/main" |
+            grep -o '"commit":{"id":"[0-9a-f]*"' | head -1 | sed 's/.*"id":"//; s/"//')"
+          if [ -n "$head" ] && [ "$head" != "$GITHUB_SHA" ]; then
+            echo "main has moved on to $head, whose own run covers this commit."
+            echo "SUPERSEDED=1" >> "$GITHUB_ENV"
+          fi
+
       - name: Check out
+        if: env.SUPERSEDED != '1'
         run: |
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 {{>checkout}}
 
       - name: Build
+        if: env.SUPERSEDED != '1'
         run: lake build
 {{>lasm:install}}
 
-      - name: Browser tests
+      - name: GPU tests
+        if: env.SUPERSEDED != '1'
         run: |
-          export {{REQUIRE_LASM}}=1
+          export {{REQUIRE_LASM}}=1 GUILD_GPU=1
           lake test
