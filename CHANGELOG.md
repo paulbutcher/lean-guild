@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.18.0
+
+- The macOS runner runs only a repository's GPU suite (`gpu` in its configuration, run alone by its test driver when `GUILD_GPU=1`), for a pull request that changes what its `test/gpu-paths` lists or a push to `main` that hasn't passed it already, and an older `main` run passes once `main` has moved on; only that repository's owner is told of it.
+
 ## v0.17.2
 
 - A job that fails while another in its run is still going is CI's to hold until the run ends: its owner is woken once, `forge ci` says what the run still waits on, and `--rerun` explains that the run can be re-run once it ends.
