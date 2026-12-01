@@ -29,7 +29,10 @@
 
 	"customizations": {
 		"vscode": {
-			"extensions": ["leanprover.lean4", "anthropic.claude-code"]
+			"extensions": ["leanprover.lean4", "anthropic.claude-code"],
+			"settings": {
+				"files.watcherExclude": { "**/.lake/**": true }
+			}
 		}
 	}
 }
