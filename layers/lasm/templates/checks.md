@@ -123,31 +123,54 @@
       DEPS_REPOSITORIES: ${{ vars.DEPS_REPOSITORIES }}
       GUILD_BROWSERS: safari webkit chromium
     steps:
-      # A push to main that waited for the Mac while main moved on: the newer commit's own run
-      # covers it, so it passes at once rather than hold the queue.
-      - name: Still main's head
-        if: github.event_name == 'push'
+      # A commit that is no longer what it tests, main's head for a push or its pull request's head,
+      # passes at once, here and before each step, and its GPU suite stops: the newer commit's own
+      # run covers it, and the Mac serves every repository's jobs one at a time.
+      - name: Still what it tests
         run: |
-          head="$(curl -fsS -u "ci-reader:$TOKEN" "$FORGE_URL/api/v1/repos/$GITHUB_REPOSITORY/branches/main" |
+          cat > "$HOME/current.sh" <<'SCRIPT'
+          branch=main
+          [ "$GITHUB_EVENT_NAME" = pull_request ] && branch="$GITHUB_HEAD_REF"
+          head="$(curl -fsS -u "ci-reader:$TOKEN" "$FORGE_URL/api/v1/repos/$GITHUB_REPOSITORY/branches/$branch" 2>/dev/null |
             grep -o '"commit":{"id":"[0-9a-f]*"' | head -1 | sed 's/.*"id":"//; s/"//')"
           if [ -n "$head" ] && [ "$head" != "$GITHUB_SHA" ]; then
-            echo "main has moved on to $head, whose own run covers this commit."
+            echo "$branch has moved on to $head, whose own run covers this commit."
             echo "SUPERSEDED=1" >> "$GITHUB_ENV"
+            exit 1
           fi
+          SCRIPT
+          bash "$HOME/current.sh" || true
 
       - name: Check out
         if: env.SUPERSEDED != '1'
         run: |
+          bash "$HOME/current.sh" || exit 0
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 {{>checkout}}
 
       - name: Build
         if: env.SUPERSEDED != '1'
-        run: lake build
+        run: |
+          bash "$HOME/current.sh" || exit 0
+          lake build
 {{>lasm:install}}
 
       - name: GPU tests
         if: env.SUPERSEDED != '1'
         run: |
+          bash "$HOME/current.sh" || exit 0
           export {{REQUIRE_LASM}}=1 GUILD_GPU=1
-          lake test
+          # The suite and everything it started: Node, the browsers, safaridriver.
+          stop() { local p; for p in $(pgrep -P "$1"); do stop "$p"; done; kill "$1" 2>/dev/null || true; }
+          lake test &
+          tests=$!
+          while kill -0 "$tests" 2>/dev/null; do
+            for _ in $(seq 30); do kill -0 "$tests" 2>/dev/null || break; sleep 1; done
+            kill -0 "$tests" 2>/dev/null || break
+            if ! bash "$HOME/current.sh"; then
+              echo "Stopping the GPU suite."
+              stop "$tests"
+              exit 0
+            fi
+          done
+          wait "$tests"
