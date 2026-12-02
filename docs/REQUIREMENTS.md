@@ -56,6 +56,7 @@ The guild is a kit that runs a team of Claude Code agents on a Lean project thro
 | What an item's `Blocked-by:` lines name, and whether they block it | `blockedByLines` and `blockedRules` | `blocked_by` and `waits`; the `blocked` label; `blocking` on upstream issues |
 | A commit's CI result | `ciOf`: the newest run of each job, whatever event made it, so a fast-forward's superseded pull request run counts for nothing, and a failure while another job is still going is CI's to hold until the run ends, its owner woken once | `ciSettled` and the wakes, from statuses; `forge ci` and its re-run refusal, and the gatekeeper's approvals and releases, from runs |
 | Whether CI may be running | `ciRepos`: repositories a webhook marked, or a check found busy | `ci`; the summary; what a drain waits for |
+| What the macOS runner is doing | `Guild.Macos`: its heartbeat in `control/macos-runner.json`, and the `macos` jobs the forge has waiting or running, oldest first | the kit page and its notices, from the dispatcher; `forge ci`'s reason for a waiting `macos` job |
 | Paused, draining, an agent stopped, a run asked to stop | `Guild.Control`: files in `control/` | the dispatcher's claims and `agentState`; the gatekeeper; the runner; the UI |
 | Drained | `drained`: draining with nothing under way | `drained`; the summary; the kit page |
 | A unit's run budget | `Budget`, over the runs in the ledger | the budget notice |

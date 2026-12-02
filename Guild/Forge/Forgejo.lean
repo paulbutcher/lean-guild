@@ -126,6 +126,7 @@ structure RawRun where
   commit_sha : String
   event : String
   created : String
+  event_payload : Option String := none
   deriving FromJson
 
 structure RawJob where
@@ -283,9 +284,17 @@ def runStatus : String → RunStatus
   | "failure" => .failure | "cancelled" => .cancelled | "skipped" => .skipped
   | "blocked" => .blocked | s => .other s
 
+/-- A pull request's run names it from its event payload, and a push's its branch. -/
+def runRef (payload : Option String) : String := Id.run do
+  let some j := payload.bind fun s => (parse s).toOption | return ""
+  if let .ok n := (j.getObjValD "pull_request").getObjValAs? Nat "number" then return s!"#{n}"
+  match (j.getObjValAs? String "ref").toOption with
+  | some r => return (r.dropPrefix "refs/heads/").toString
+  | none => return ""
+
 def RawRun.toRun (r : RawRun) : Run :=
   { id := r.id, workflow := r.workflow_id, status := runStatus r.status, sha := r.commit_sha,
-    event := r.event, created := r.created }
+    event := r.event, created := r.created, ref := runRef r.event_payload }
 
 /-! ## HTTP -/
 

@@ -116,6 +116,8 @@ structure Env where
   adminKeyFile : System.FilePath
   /-- The run archive, read-only: a folder per agent, as each agent's runner writes it. -/
   archive : System.FilePath := "/var/lib/guild/archive"
+  /-- Whether a macOS runner serves the `macos` jobs (`MACOS_RUNNER`). -/
+  macosRunner : Bool := false
   timings : Timings := {}
   caches : Caches
   now : IO Float

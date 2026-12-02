@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import Guild.Dispatcher.Claims
+public import Guild.Macos
 
 /-! What the kit is doing, for the human: the status JSON the web UI's pages serve, its summary,
 the activity stream and the notices. None of it reads the forge: whether CI runs comes from what
@@ -199,6 +200,51 @@ def backupJson : D Json := do
     Json.mkObj [("at", toJson (Time.iso r.at_)), ("log", toJson r.detail), ("reason", toJson r.reason)]
   return Json.mkObj [("ok", ok.getD .null), ("failed", failed.getD .null)]
 
+/-! ## The macOS runner -/
+
+def macosJob (hb : Option Macos.Heartbeat) (j : Macos.Job) : Json :=
+  let since := if j.running then (hb.filter (·.state == "running")).map (·.since) else some j.created
+  Json.mkObj [("label", toJson j.label), ("repo", toJson j.repo), ("ref", toJson j.ref), ("sha", toJson j.sha),
+    ("run", toJson j.run), ("since", match since with | some s => toJson (Time.iso s.toFloat) | none => .null)]
+
+def macosJson (hb : Option Macos.Heartbeat) (t : Nat) (jobs : List Macos.Job) : Json :=
+  Json.mkObj [
+    ("online", toJson (Macos.online hb t)),
+    ("state", match hb with | some h => toJson h.state | none => .null),
+    ("last_seen", match hb with | some h => toJson (Time.iso h.seen.toFloat) | none => .null),
+    ("state_since", match hb with | some h => toJson (Time.iso h.since.toFloat) | none => .null),
+    ("timeout", match hb with | some h => toJson h.timeout | none => .null),
+    ("running", Json.arr ((jobs.filter (·.running)).map (macosJob hb)).toArray),
+    ("waiting", Json.arr ((Macos.queue jobs).map (macosJob hb)).toArray),
+    ("checked", toJson (Time.iso t.toFloat))]
+
+/-- What the runner is doing and what waits for it, kept for the status, since the status reads no
+forge; a notice once when `macos` jobs wait while it is offline, and once when one job has run
+longer than its timeout allows. -/
+def checkMacos : D Unit := do
+  let e ← read
+  unless e.macosRunner do return
+  let hb ← Macos.readHeartbeat e.control
+  let t := (← now).toUInt64.toNat
+  let repos := (e.config.repositories.filter (·.gpu)).map (·.name)
+  let jobs ← fg (Macos.jobs (← forge) repos)
+  kvSet "macos" (macosJson hb t jobs).compress
+  let waiting := Macos.queue jobs
+  if !waiting.isEmpty && !Macos.online hb t then
+    discard <| addNotice s!"macos-offline:{(hb.map (·.seen)).getD 0}" "macos" none none
+      (s!"{waiting.length} `macos` job{plural waiting.length "" "s"} wait{plural waiting.length "s" ""} for the macOS runner, " ++
+        s!"which is offline, {Macos.lastSeen hb t}: run `scripts/macos-runner.sh run` on the Mac.")
+  if let some h := hb.filter fun _ => Macos.overdue hb t then
+    let job := ((jobs.filter (·.running)).map (·.label)).head?.getD "one job"
+    discard <| addNotice s!"macos-overdue:{h.since}" "macos" none none
+      (s!"The macOS runner has run {job} for {span (t - h.since).toFloat}, longer than its " ++
+        s!"{span h.timeout.toFloat} timeout allows. Cancel its run in the forge; if the runner is still stuck, " ++
+        "stop `scripts/macos-runner.sh run` on the Mac and start it again.")
+
+def macosStatus : D Json := do
+  unless (← read).macosRunner do return .null
+  return ((← kvGet "macos").bind fun s => (parse s).toOption).getD (Json.mkObj [])
+
 /-! ## JSON -/
 
 def isoOrNull (v : Val) : Json := match v.real? with
@@ -262,6 +308,7 @@ def status : D Json := do
     ("obligations", Json.arr (obligations.map (rowJson · ["since", "next_at"]))),
     ("units", Json.arr (units.map (rowJson · ["since"] ["holders"]))),
     ("backup", ← backupJson),
+    ("macos", ← macosStatus),
     ("summary", toJson (← kitSummary))]
 
 

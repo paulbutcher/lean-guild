@@ -185,6 +185,7 @@ def projectEnv (c : Config) (s : Settings) : String :=
      v "RERUN_LIMIT" (toString c.bounds.rerunLimit), v "REVIEW_ROUNDS" (toString c.bounds.reviewRounds),
      v "MAX_RUN_MINUTES" (toString c.bounds.maxRunMinutes),
      v "MACOS_RUNNER" (if s.macosRunner && c.layers.macos then "on" else "off"),
+     v "GPU_REPOS" (" ".intercalate ((c.repositories.filter (·.gpu)).map (·.name))),
      v "CI_IMAGE" s.ciImage, v "TOOLCHAIN_VOLUME" s.toolchainVolume, v "NPM_CACHE_VOLUME" s.npmCacheVolume] ++ "\n"
 
 /-- The agents' git rules: the project's repositories keep their GitHub URLs in lakefiles and manifests,
@@ -246,6 +247,8 @@ x-agent-env: &agent-env
   MAX_RUN_MINUTES: $\{MAX_RUN_MINUTES:-240}
   WORKSPACE_STATE: $\{WORKSPACE_STATE:-.guild}
   CONTROL_DIR: /etc/guild/control
+  MACOS_RUNNER: $\{MACOS_RUNNER:-off}
+  GPU_REPOS: $\{GPU_REPOS:-}
 
 services:
   # Each agent's folder in the run archive, owned by the agents' user, before any agent starts.

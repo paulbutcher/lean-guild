@@ -6,6 +6,7 @@ module
 
 public import Guild.Gatekeeper
 public import Guild.Forge.Forgejo
+public import Guild.Macos
 import JsonDeriving
 
 /-! `forge`: what agents do on the forge that `tea` lacks, or that must follow a rule `tea` can't
@@ -65,6 +66,9 @@ structure Cli where
   reviewRounds : Nat
   /-- Waits out the forge's short spells of checking mergeability. -/
   pause : Nat → IO Unit
+  /-- With a macOS runner, reads its heartbeat, the time in seconds since the epoch, and the `macos`
+  jobs waiting for it or running. -/
+  macos : Option (M (Option Macos.Heartbeat × Nat × List Macos.Job)) := none
 
 /-- What a command prints, or why it refuses. -/
 abbrev Out := ExceptT String M
@@ -84,10 +88,13 @@ def Cli.headOf (c : Cli) (repo : Repo) (target : Option Nat) : Out String := do
     let some p ← liftM' (c.forge.pull repo n) | refuse s!"{repo}#{n} isn't a pull request"
     return p.headSha
 
+def Cli.ciJobs (c : Cli) (repo : Repo) (target : Option Nat) : Out (String × List JobRun) := do
+  let sha ← c.headOf repo target
+  return (sha, (← liftM' (c.forge.jobRuns repo sha)).2)
+
 /-- The head's sha, CI's result for it, and what a failure rests on. -/
 def Cli.ciOf (c : Cli) (repo : Repo) (target : Option Nat) : Out (String × CiState × String) := do
-  let sha ← c.headOf repo target
-  let jobs := (← liftM' (c.forge.jobRuns repo sha)).2
+  let (sha, jobs) ← c.ciJobs repo target
   return (sha, Forge.ciOf jobs, ciDetail jobs)
 
 def Cli.ci (c : Cli) (repo : Repo) (target : Option Nat) : Out (String × CiState) := do
@@ -96,12 +103,26 @@ def Cli.ci (c : Cli) (repo : Repo) (target : Option Nat) : Out (String × CiStat
 
 def times (n : Nat) : String := if n == 1 then "once" else if n == 2 then "twice" else s!"{n} times"
 
+/-- Why a `macos` job of the head's waits, from the runner's heartbeat and the jobs ahead of it, so that
+an agent needn't ask the human whether the runner is online; empty when none waits, or the runner
+can't be read. -/
+def Cli.macosNote (c : Cli) (repo : Repo) (sha : String) (jobs : List JobRun) : Out String := do
+  let some view := c.macos | return ""
+  unless (newestRuns jobs).any (fun r => r.job.endsWith ": macos" && r.status == .waiting) do return ""
+  let .ok (hb, t, all) ← liftM' (ExceptT.lift view.run : M _) | return ""
+  let why := match all.find? (fun j => j.repo == repo && j.sha == sha && !j.running) with
+    | some j => Macos.waitReason hb t all j
+    | none => if Macos.online hb t then "the macOS runner is online" else s!"the macOS runner is offline, {Macos.lastSeen hb t}"
+  return s!"; `macos` waiting: {why}"
+
 def Cli.ciReport (c : Cli) (repo : Repo) (target : Option Nat) : Out (String × Bool) := do
-  let (sha, state, detail) ← c.ciOf repo target
+  let (sha, jobs) ← c.ciJobs repo target
+  let (state, detail) := (Forge.ciOf jobs, ciDetail jobs)
+  let waits ← c.macosNote repo sha jobs
   let reruns ← liftM' (c.forge.reruns repo sha)
   let note := if reruns == 0 then "" else s!"; re-run {times reruns} of the {c.rerunLimit} allowed"
   let detail := if detail.isEmpty then "" else s!": {detail}"
-  return (s!"{state.name} ({sha.take 12}){detail}{note}", state == .success)
+  return (s!"{state.name} ({sha.take 12}){detail}{waits}{note}", state == .success)
 
 /-- A log line without the runner's timestamp. -/
 def unstamp (line : String) : String :=

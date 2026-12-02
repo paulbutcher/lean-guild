@@ -106,6 +106,20 @@ structure Backups where
   log : Option String
   reason : Option String
 
+structure MacosJob where
+  label : String
+  /-- Since when it waited, or ran, if known. -/
+  since : Option String
+
+/-- The macOS runner, as the dispatcher last found it. -/
+structure Macos where
+  online : Bool
+  state : Option String
+  lastSeen : Option String
+  timeout : Option Nat
+  running : List MacosJob
+  waiting : List MacosJob
+
 structure Status where
   paused : Bool
   draining : Bool
@@ -123,6 +137,8 @@ structure Status where
   units : List UnitState
   summary : String
   backups : Backups
+  /-- `none` without a macOS runner. -/
+  macos : Option Macos := none
 
 def Status.ofJson (j : Json) : Status :=
   let agents := match j.getObjVal? "agents" with
@@ -162,7 +178,13 @@ def Status.ofJson (j : Json) : Status :=
       let ok := (b.getObjVal? "ok").toOption.getD .null
       let failed := (b.getObjVal? "failed").toOption.getD .null
       { okAt := field? ok "at", folder := field? ok "folder", failedAt := field? failed "at", log := field? failed "log",
-        reason := field? failed "reason" } }
+        reason := field? failed "reason" } ,
+    macos := match j.getObjVal? "macos" with
+      | .ok m@(.obj _) =>
+        let jobs (k : String) := (list m k).map fun x => { label := field x "label" "", since := field? x "since" : MacosJob }
+        some { online := flag m "online", state := field? m "state", lastSeen := field? m "last_seen",
+               timeout := field? m "timeout", running := jobs "running", waiting := jobs "waiting" }
+      | _ => none }
 
 structure Event where
   at_ : String

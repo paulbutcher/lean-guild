@@ -160,8 +160,9 @@ def RunStatus.name : RunStatus → String
   | .waiting => "waiting" | .running => "running" | .success => "success" | .failure => "failure"
   | .cancelled => "cancelled" | .skipped => "skipped" | .blocked => "blocked" | .other s => s
 
+/-- A blocked job waits on the jobs it needs, so it hasn't finished. -/
 def RunStatus.finished : RunStatus → Bool
-  | .success | .failure | .cancelled | .skipped | .blocked => true
+  | .success | .failure | .cancelled | .skipped => true
   | _ => false
 
 /-- A CI run. Re-running it keeps the run, and raises its jobs' attempts. -/
@@ -172,6 +173,8 @@ structure Run where
   sha : String
   event : String
   created : String
+  /-- `#n` for pull request n's run, or the branch a push's ran on; empty if the forge didn't say. -/
+  ref : String := ""
   deriving Repr, BEq
 
 structure Job where
@@ -214,7 +217,7 @@ its condition passes. -/
 def ciOf (rs : List JobRun) : CiState :=
   let rs := newestRuns rs
   if rs.isEmpty then .none
-  else if rs.any (fun r => [RunStatus.failure, .cancelled, .blocked].contains r.status) then
+  else if rs.any (fun r => [RunStatus.failure, .cancelled].contains r.status) then
     if rs.all (·.status.finished) then .failure else .failing
   else if rs.all (fun r => r.status == .success || r.status == .skipped) then .success
   else .running
@@ -223,7 +226,7 @@ def ciOf (rs : List JobRun) : CiState :=
 what they are doing. Empty unless a job failed. -/
 def ciDetail (rs : List JobRun) : String :=
   let rs := newestRuns rs
-  let failed := rs.filter fun r => [RunStatus.failure, .cancelled, .blocked].contains r.status
+  let failed := rs.filter fun r => [RunStatus.failure, .cancelled].contains r.status
   let going := rs.filter (!·.status.finished)
   let jobs (l : List JobRun) (f : JobRun → String) := ", ".intercalate (l.map f)
   if failed.isEmpty then ""

@@ -103,6 +103,26 @@ def cases : List (String × T Unit) :=
       put (run 90000 .success)
       let .ok said ← out ((cli w "owner").rerun "lib" none) | throw "the ended run wasn't run again"
       ensure (has said "Running lib's run 90000") said),
+   ("forge ci: a `macos` job that waits says why, from the runner's heartbeat and the queue", do
+      let w ← world
+      let some main ← lift ((w.as "owner").branch "lib" "main") | throw "no main"
+      let part : Fake.RunPart :=
+        { run := { id := 70000, workflow := "checks.yml", status := .running, sha := main.sha, event := "push",
+                   created := Fake.stamp 500, ref := "main" },
+          jobs := [{ id := 70001, name := "build", status := .success, attempt := 1 },
+                   { id := 70002, name := "macos", status := .waiting, attempt := 1 }] }
+      w.ref.modify fun x => { x with repos := x.repos.map fun r =>
+        if r.name == "lib" then { r with runs := (r.runs.filter (·.run.sha != main.sha)).push part } else r }
+      let report (hb : Option Macos.Heartbeat) : T String := do
+        let c := { cli w "owner" with macos := some do return (hb, 1000, ← Macos.jobs (w.as "owner") ["lib"]) }
+        let .ok (line, _) ← out (c.ciReport "lib" none) | throw "ci failed"
+        return line
+      let line ← report none
+      ensure (line.startsWith "running" && has line "`macos` waiting: the macOS runner is offline, never seen") line
+      let line ← report (some { seen := 990, state := "waiting", since := 900, timeout := 10800 })
+      ensure (has line "`macos` waiting: next for the macOS runner; the runner is free") line
+      let line ← out ((cli w "owner").ciReport "lib" none)
+      ensure (line.toOption.all fun (l, _) => !has l "macos runner") "without a runner, nothing is said of it"),
    ("forge ci: a fast-forward's failed pull request run, passed since as a push, leaves main passing", do
       let w ← world
       let some main ← lift ((w.as "owner").branch "lib" "main") | throw "no main"

@@ -214,6 +214,29 @@ def seenAll (ns : List Notice) : List (Node .flow) :=
   | some newest => [p [action (links.seenTo newest) "Mark all seen"]]
   | none => []
 
+/-- The macOS runner: whether it is online, the job it runs, and those waiting for it, oldest first. -/
+def macosView (now : Float) (m : Macos) : List (Node .flow) :=
+  let doing : List (Node .phrasing) := match m.state with
+    | some "starting" => [txt "starting a VM for the next job"]
+    | some "waiting" => [txt "waiting for a job"]
+    | some "running" => [txt "running a job"]
+    | some s => [txt s]
+    | none => []
+  let seen : List (Node .phrasing) := match m.lastSeen with
+    | some t => [txt "last seen ", at_ now t]
+    | none => [txt "never seen: run ", code ["scripts/macos-runner.sh run"], txt " on the Mac"]
+  let status : List (Node .phrasing) :=
+    [badge (if m.online then "online" else "offline") (if m.online then .go else .stop), txt " "] ++
+      (if m.online then doing ++ [txt "; "] else []) ++ seen ++ [txt "."]
+  let timeout := (m.timeout.map fun t => s!", of the {duration t.toFloat} its timeout allows").getD ""
+  let running := m.running.map fun j =>
+    (p [txt s!"Running {j.label}", txt (match j.since with
+      | some s => s!" for {took now (some s) none}{timeout}" | none => ""), txt "."] : Node .flow)
+  ([h2 ["The macOS runner"], p status] : List (Node .flow)) ++ running ++
+    counted h3_ "Waiting for it" m.waiting.length
+      [grid ["Job", "Waiting since"] (m.waiting.map fun j =>
+        row [cell [j.label], cell [match j.since with | some s => at_ now s | none => "-"]])]
+
 def kitView (s : Site) (now : Float) (st : Status) : List (Node .flow) :=
   let (label, tone, says) := brake st
   let unseen := st.notices.filter (·.seen.isNone)
@@ -253,7 +276,8 @@ def kitView (s : Site) (now : Float) (st : Status) : List (Node .flow) :=
    p [txt (if st.ci.isEmpty then "CI: nothing running." else s!"CI: may be running on {", ".intercalate st.ci}.")],
    p (match st.reconciled with
      | some t => [txt "Last reconciled with the forge ", at_ now t, txt "."]
-     | none => ["Not yet reconciled with the forge."])] : List (Node .flow)) ++ ok ++ failed
+     | none => ["Not yet reconciled with the forge."])] : List (Node .flow)) ++ ok ++ failed ++
+  ((st.macos.map (macosView now)).getD [])
 
 /-! ## Agents -/
 

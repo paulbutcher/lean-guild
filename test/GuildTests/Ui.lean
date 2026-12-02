@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 import Guild.Ui.App
 import Middleware.Test.Browser
 import GuildTests.Fake
+import Guild.Dispatcher.Status
 
 /-! The web UI: its views from the dispatcher's data, and the whole server driven as a browser
 drives it, against a stand-in dispatcher and the fake forge as the human. -/
@@ -99,6 +100,14 @@ def viewCases : List (String × Bool) :=
      has (text (kitView site now (at_ "2026-11-27T03:30:00Z" "2026-11-28T03:30:00Z"))) "dumping Forgejo: malformed" &&
      has (text (kitView site now (at_ "2026-11-27T03:30:00Z" "2026-11-28T03:30:00Z"))) "/state/backup.log" &&
      !has (text (kitView site now (at_ "2026-11-28T03:30:00Z" "2026-11-27T03:30:00Z"))) "/state/backup.log"),
+   ("the kit page shows the macOS runner as the dispatcher reports it, and what waits for it",
+     let job : Guild.Macos.Job := { repo := "lib", ref := "#4", sha := "abcdef0123", run := 1, running := false, created := 1795990000 }
+     let with_ (hb : Option Guild.Macos.Heartbeat) := { st with macos :=
+       (Status.ofJson (Json.mkObj [("macos", Guild.Dispatcher.macosJson hb 1796000000 [job])])).macos }
+     let off := text (kitView site now (with_ none))
+     let on := text (kitView site now (with_ (some { seen := 1795999990, state := "waiting", since := 1795999000, timeout := 10800 })))
+     has off "offline" && has off "never seen" && has off "lib#4 at abcdef01" &&
+       has on "online" && has on "waiting for a job" && !has (text (kitView site now st)) "macOS runner"),
    ("the layout carries the anti-forgery token for HTMX",
      has (layout .kit (some "tok") 0 []) "X-CSRF-Token&quot;: &quot;tok")]
 

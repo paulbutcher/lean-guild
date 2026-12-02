@@ -32,7 +32,7 @@ theorem fold_unreserved (l : List Char) (acc : String) (h : l.all unreserved = t
 
 theorem newest_all_pass (rs : List JobRun) (h : newestRuns rs ≠ [])
     (pass : ∀ r ∈ newestRuns rs, r.status = .success ∨ r.status = .skipped) : ciOf rs = .success := by
-  have none_fail : (newestRuns rs).any (fun r => [RunStatus.failure, .cancelled, .blocked].contains r.status) = false := by
+  have none_fail : (newestRuns rs).any (fun r => [RunStatus.failure, .cancelled].contains r.status) = false := by
     rw [List.any_eq_false]
     intro r hr
     rcases pass r hr with e | e <;> simp only [e] <;> decide
@@ -42,6 +42,19 @@ theorem newest_all_pass (rs : List JobRun) (h : newestRuns rs ≠ [])
     rcases pass r hr with e | e <;> simp only [e] <;> decide
   unfold ciOf
   rw [ite_eq_right (by simpa [List.isEmpty_iff] using h), ite_eq_right (by simp only [none_fail]; decide), ite_eq_left all_pass]
+
+/-- Only a failed or cancelled job fails CI: a blocked one is waiting on the jobs it needs. -/
+theorem fails_only_on_failure (rs : List JobRun)
+    (h : ∀ r ∈ newestRuns rs, r.status ≠ .failure ∧ r.status ≠ .cancelled) :
+    ciOf rs ≠ .failure ∧ ciOf rs ≠ .failing := by
+  have none_fail : (newestRuns rs).any (fun r => [RunStatus.failure, .cancelled].contains r.status) = false := by
+    rw [List.any_eq_false]
+    intro r hr
+    have := h r hr
+    cases e : r.status <;> simp_all <;> exact ⟨rfl, rfl⟩
+  simp only [ciOf]
+  simp only [none_fail, Bool.false_eq_true, ite_false]
+  split <;> (try split) <;> simp
 
 /-- A failure is `failing` only while another job is still going: then the forge can't re-run it. -/
 theorem failing_while_going (rs : List JobRun) (h : ciOf rs = .failing) :

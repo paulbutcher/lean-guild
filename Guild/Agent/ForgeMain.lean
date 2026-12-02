@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import Guild.Agent.ForgeCli
+import Guild.Macos
 import Guild.Agent.Env
 import Leancurl
 
@@ -91,7 +92,12 @@ public def main (args : List String) : IO UInt32 := do
              reviewer := ← role "REVIEWER", supervisor := ← role "SUPERVISOR",
              rerunLimit := (← opt "RERUN_LIMIT" "1").toNat?.getD 1,
              reviewRounds := (← opt "REVIEW_ROUNDS" "3").toNat?.getD 3,
-             pause := fun s => IO.sleep (s * 1000).toUInt32 }
+             pause := fun s => IO.sleep (s * 1000).toUInt32,
+             macos := if (← opt "MACOS_RUNNER" "off") != "on" then none else some do
+               let gpu := ((← opt "GPU_REPOS" "").splitOn " ").filter (!·.isEmpty)
+               let hb ← Guild.Macos.readHeartbeat (← opt "CONTROL_DIR" "/etc/guild/control")
+               let t := (← Guild.Dispatcher.Time.unixNow).toUInt64.toNat
+               return (hb, t, ← Guild.Macos.jobs (← agentForge) gpu) }
   let target (s : String) : Option (Option Nat) := if s == "main" then some none else (number? s).map some
   match args with
   | ["pr", "automerge", n] | ["pr", "merge", n] =>

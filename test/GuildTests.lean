@@ -27,5 +27,6 @@ import GuildTests.Dispatch.Runs
 import GuildTests.Dispatch.Properties
 import GuildTests.Dispatch.Holds
 import GuildTests.Dispatch.Logs
+import GuildTests.Macos
 import GuildTests.Ui
 import GuildTests.World

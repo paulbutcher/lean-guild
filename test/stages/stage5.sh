@@ -3,8 +3,8 @@
 # Released under Apache 2.0 license as described in the file LICENSE.
 
 # Stage 5's acceptance: the reference's stage 6, ported, with the gatekeeper built here.
-#   - setup-repo puts testbed-base at level 2, through a pull request it merges as the human once
-#     its CI succeeds;
+#   - setup-repo puts testbed-base at level 2, through a pull request that it leaves open when its
+#     CI fails, as the kit's workflow does on testbed-base, and the human merges;
 #   - the gatekeeper approves a pull request once the CI run for its head succeeded, and with
 #     conformance's approval its scheduled merge goes through; a new commit dismisses the
 #     approval, and the gatekeeper approves the new head once its run succeeds;
@@ -68,8 +68,9 @@ state="$dir/state"
 echo "== testbed-base at level 2"
 phase start
 s=0; out="$(SETUP_WAIT_SECONDS=1800 scripts/setup-repo.sh testbed-base 2 2>&1)" || s=$?
-[ "$s" = 0 ] && grep -q "^testbed-base#[0-9]*: merged$" <<<"$out" \
-  && pass "setup merged its pull request with the files level 2 needs once its CI succeeded" \
+# testbed-base isn't a Lean package, so the kit's own workflow fails on it.
+[ "$s" = 3 ] && grep -q "^testbed-base#[0-9]*: left open: its checks failed" <<<"$out" \
+  && pass "setup leaves its pull request open, saying so, when its CI fails" \
   || fail "setup exited $s: $(tail -3 <<<"$out")"
 phase merge-setup
 s=0; scripts/setup-repo.sh testbed-base 2 >/dev/null 2>&1 || s=$?

@@ -12,7 +12,8 @@
 # MACOS_IMAGE its name, and MACOS_DIR (~/.guild-macos) holds the key that logs in to it, the Lean
 # toolchains every job shares, which elan installs there the first time a job needs one, and the
 # newest 20 jobs' logs, in logs/. run shows each job's registration, the task it takes and how it
-# ends; MACOS_LOG=all shows every line.
+# ends, MACOS_LOG=all showing every line, and keeps a heartbeat in the deployment's
+# control/macos-runner.json for the kit, which shows whether the runner is online and what it does.
 set -euo pipefail
 kit="$(cd "$(dirname "$0")/.." && pwd)"
 die() { echo "macos-runner: $*" >&2; exit 1; }
@@ -48,6 +49,16 @@ worth() {
   return 1
 }
 
+# The heartbeat the kit reads, in control/macos-runner.json: when it was written, the runner's state
+# (starting, waiting, running or stopped) and since when, and the job timeout, in seconds.
+beat() {
+  local state since
+  read -r state since 2>/dev/null < "$state_file" || { state=starting; since="$(date +%s)"; }
+  printf '{"seen": %s, "state": "%s", "since": %s, "timeout": %s}\n' \
+    "$(date +%s)" "$state" "$since" "$job_timeout" > "$beat_file.tmp" && mv "$beat_file.tmp" "$beat_file"
+}
+set_state() { printf '%s %s\n' "$1" "$(date +%s)" > "$state_file"; beat; }
+
 # follow VM IP FILE: the VM's job.log, kept in FILE as it comes, since the VM and its copy go when
 # the job ends; its lines worth knowing logged, or every line with MACOS_LOG=all.
 follow() {
@@ -56,6 +67,11 @@ follow() {
       </dev/null 2>/dev/null |
     while IFS= read -r line; do
       printf '%s\n' "$line" >> "$file"
+      case "$line" in
+        *"guild: registered"*) set_state waiting ;;
+        *"fetched one task"*) set_state running ;;
+        *"guild: the runner ended"*|*"guild: registering failed"*) set_state starting ;;
+      esac
       if [ "${MACOS_LOG:-}" = all ] || worth "$line"; then log "$vm: $line"; fi
     done
 }
@@ -117,15 +133,19 @@ cmd_run() {
   [ -s "$secret" ] || die "no $secret: set MACOS_RUNNER=on in $KIT_ENV, then run scripts/up.sh and scripts/bootstrap.sh"
   [ -s "$key" ] && tart list --quiet 2>/dev/null | grep -qx "$image" || die "no $image image: run scripts/macos-runner.sh image first"
   mkdir -p "$toolchains"
-  local vm="$image-job" ip tunnel= vmpid started config file follower= logs="$dir/logs"
-  mkdir -p "$logs"
-  trap '[ -z "$tunnel" ] || kill "$tunnel" 2>/dev/null; [ -z "$follower" ] || kill "$follower" 2>/dev/null; stop_vm "$vm"; exit 0' INT TERM
+  local vm="$image-job" ip tunnel= vmpid started config file follower= ticker= logs="$dir/logs"
+  job_timeout=10800 state_file="$dir/state" beat_file="$STATE_DIR/control/macos-runner.json"
+  mkdir -p "$logs" "$STATE_DIR/control"
+  trap '[ -z "$tunnel" ] || kill "$tunnel" 2>/dev/null; [ -z "$follower" ] || kill "$follower" 2>/dev/null; [ -z "$ticker" ] || kill "$ticker" 2>/dev/null; set_state stopped; stop_vm "$vm"; exit 0' INT TERM
+  set_state starting
+  ( while :; do beat; sleep 30; done ) &
+  ticker=$!
   config="log:
   level: info
 runner:
   file: /Users/admin/runner/.runner
   capacity: 1
-  timeout: 3h
+  timeout: ${job_timeout}s
   envs:
     FORGE_URL: http://localhost:3000
     PLAYWRIGHT_BROWSERS_PATH: /opt/ms-playwright
@@ -134,6 +154,7 @@ runner:
 "
   while :; do
     stop_vm "$vm"
+    set_state starting
     tart clone "$image" "$vm"
     started="$(date +%s)"
     # The VM mounts it at /Volumes/My Shared Files/toolchains, where the image's elan looks.

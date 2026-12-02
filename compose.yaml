@@ -229,6 +229,7 @@ services:
       CLAIM_START_SECONDS: ${CLAIM_START_SECONDS:-900}
       ITEM_CACHE_SECONDS: ${ITEM_CACHE_SECONDS:-3600}
       DISPATCHER_WATCHDOG_SECONDS: ${DISPATCHER_WATCHDOG_SECONDS:-30}
+      MACOS_RUNNER: ${MACOS_RUNNER:-off}
     volumes:
       - ${STATE_DIR:-.}/secrets/dispatcher:/run/secrets/dispatcher:ro
       - ${STATE_DIR:-.}/secrets/runner-keys:/run/secrets/runner-keys:ro

@@ -11,7 +11,7 @@ import Guild.Dispatcher.Service
 The project's configuration is the kit's export, `CONFIG_FILE`. Its settings come from the
 environment: `FORGE_ORG`, `HUMAN_USER` and `FORGE_WEB_URL`, and optionally `FORGE_URL`,
 `DISPATCHER_ACCOUNT`, `GATEKEEPER_ACCOUNT`, `STATE_DIR`, `CONTROL_DIR`, `DISPATCHER_SECRETS`,
-`RUNNER_KEYS_DIR`, `PORT`, `RUN_ARCHIVE`, `DISPATCHER_WATCHDOG_SECONDS`, and the timings, by the
+`RUNNER_KEYS_DIR`, `PORT`, `RUN_ARCHIVE`, `DISPATCHER_WATCHDOG_SECONDS`, `MACOS_RUNNER`, and the timings, by the
 reference's names. -/
 
 open Guild Guild.Dispatcher Json
@@ -95,6 +95,7 @@ def serve : IO UInt32 := do
       forge := Forge.Forgejo.connect { url := ← opt "FORGE_URL" "http://forgejo:3000", org, account := me, token },
       db := ← openLedger (stateDir / "ledger.db"), control := ← opt "CONTROL_DIR" "/control", stateDir,
       keysDir := ← opt "RUNNER_KEYS_DIR" "/run/secrets/runner-keys", adminKeyFile := secrets / "admin-key", archive := ← opt "RUN_ARCHIVE" "/var/lib/guild/archive",
+      macosRunner := (← opt "MACOS_RUNNER" "off") == "on",
       timings := ← timings, caches := ← Caches.new, now := clock, log,
       later := fun delay act => discard <| IO.asTask (prio := .dedicated) do IO.sleep (delay * 1000).toUInt32; act,
       started }

@@ -3,6 +3,7 @@
 {{#gpu}}
 - Your repository has a GPU suite: the tests that need a real GPU, which CI's `macos` job runs on a Mac, one runner for every repository. With `GUILD_GPU=1` your test driver runs that suite alone; otherwise it runs everything, as CI's Linux job does. The `macos` job runs it in the browsers its `GUILD_BROWSERS` names: `safari` through `safaridriver`, and `webkit` and `chromium` through Playwright, launching Chromium with `channel: 'chromium'` and the arguments `--use-angle=metal` and `--ignore-gpu-blocklist`, or it renders in software.
 - `test/gpu-paths` lists what the suite depends on, one shell pattern for a whole path a line, `*` crossing directories: the renderer, shaders, the browser tests and the files that pin dependencies. A pull request that changes nothing it lists has no `macos` job, and every push to `main` runs it unless its commit already passed it, so keep the file up to date as the suite's dependencies change.
+- When the `macos` job waits, `forge ci` says why: the runner is offline, which the human already hears of from the kit, or the jobs queued ahead of it. Don't ask the human whether the runner is online.
 {{/gpu}}
 
 @@ toolchain

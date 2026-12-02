@@ -13,7 +13,9 @@
 #     installs at once leave the cache whole, and with the registry unreachable a third run
 #     still installs from the cache;
 #   - a merge fast-forwards main to the pull request's head, and its push skips the build that
-#     head already passed, while main's head still reads as passed.
+#     head already passed, while main's head still reads as passed;
+#   - without MACOS=1, a pull request changing what test/gpu-paths lists queues the macos job, and
+#     the dispatcher, with the runner turned on, lists it as waiting for a runner never seen, once.
 # Removed at the end unless KEEP=1. Run it in the dev container, never against the host's engine.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -211,6 +213,18 @@ if [ "$macos" != 1 ]; then
   [ "$(job_of macos | jq -r .status)" = waiting ] \
     && grep -q "test/touched.txt matches test/\*" <<<"$(get "actions/jobs/$(job_of gpu | jq -r .id)/logs")" \
     && pass "one changing what it lists queues the macos job" || fail "the touching pull request: $(job_of macos | jq -c '{status}'); the gate: $(get "actions/jobs/$(job_of gpu | jq -r .id)/logs" | tail -15)"
+  echo "== What the kit says of a runner that has never run"
+  sed -i 's/^MACOS_RUNNER=off$/MACOS_RUNNER=on/' "$dir/settings.env"
+  dc up -d --no-deps dispatcher >/dev/null 2>&1
+  n="$(get "pulls?state=open" | jq -r '.[] | select(.head.ref == "gpu-touched") | .number')"
+  dstatus() { dc exec -T dispatcher curl -s http://127.0.0.1:8080/status </dev/null; }
+  until_true 300 sh -c "\"$root/test/stages/in-kit.sh\" docker compose exec -T dispatcher curl -s http://127.0.0.1:8080/status </dev/null | jq -e '.macos.waiting | length > 0'" || true
+  dstatus | jq -e --arg l "webbed-ui#$n at ${tip:0:8}" '(.macos.online | not) and any(.macos.waiting[]; .label == $l)
+      and any(.notices[]; .kind == "macos" and (.text | test("offline, never seen")))' >/dev/null \
+    && pass "the dispatcher shows webbed-ui#$n's macos job waiting for a runner it has never seen, and says so once" \
+    || fail "the dispatcher's macOS runner: $(dstatus | jq -c '{macos, notices: [.notices[] | select(.kind == "macos")]}')"
+  sed -i 's/^MACOS_RUNNER=on$/MACOS_RUNNER=off/' "$dir/settings.env"
+  dc up -d --no-deps dispatcher >/dev/null 2>&1
   variable off
 fi
 
