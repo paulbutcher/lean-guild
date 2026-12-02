@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.19.2
+
+- A release unit's run budget counts only the runs since its repository's newest release, so a repository that releases often no longer raises the notice.
+
 ## v0.19.1
 
 - `forge ci --log` shows each job's log from the newest run it ran in, so a passed `macos` job's log is readable after a later run skipped it, and a job that never ran, or a log that can't be read, is one line instead of ending the command.
