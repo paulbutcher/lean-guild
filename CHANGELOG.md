@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.19.1
+
+- `forge ci --log` shows each job's log from the newest run it ran in, so a passed `macos` job's log is readable after a later run skipped it, and a job that never ran, or a log that can't be read, is one line instead of ending the command.
+
 ## v0.19.0
 
 - `scripts/setup-repo.sh` waits for each pull request's CI and merges it as the human, leaving it open and saying why if its checks fail; `--review` leaves them for review as before.
