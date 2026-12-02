@@ -550,6 +550,23 @@ def additions : List (String × (T → Check)) := [
     same ((← t.io (q "SELECT kind FROM notices WHERE kind='budget'")).size) 0 "the reference's runs aren't counted"
     cycle
     same ((← t.io (q "SELECT kind FROM notices WHERE kind='budget'")).size) 1 "a budget's worth after the start is"),
+  ("a release unit's run budget counts from its newest release, so steady releases raise nothing", fun _ => do
+    let budgetNotices (released : Bool) : Check := do
+      let t ← T.new { config with bounds := { config.bounds with runBudget := 3 } }
+      t.io (kvSet "first-started" "0")
+      for i in [1:6] do
+        let r ← t.io (q "INSERT INTO runs (agent, claimed, ended, outcome) VALUES ('coordinator', ?1, ?1, 'completed') RETURNING id"
+          [epoch + ((← t.now) - 1000 * (6 - i)).toFloat])
+        let some id := r[0]?.bind (·.nat? "id") | throw "no run"
+        t.io (exec "INSERT INTO triggers (agent, key, description, created, run_id) VALUES ('coordinator', ?, '', 0, ?)"
+          [s!"owe:release:{core}:{i}:1", id])
+      if released then t.release core "v0.2.0" 1500
+      t.io (checkBudget s!"release:{core}")
+      t.io (checkBudget s!"release:{core}")
+      same ((← t.io (q "SELECT kind FROM notices WHERE kind='budget'")).size) (if released then 0 else 1)
+        (if released then "one run since the release" else "five runs and no release")
+    budgetNotices true
+    budgetNotices false),
   ("CI that fails again after its re-runs is the human's", fun t => do
     t.pull core 7 "core" (ci := .failure)
     let part (attempt : Nat) : Fake.RunPart :=

@@ -223,12 +223,19 @@ def firstStarted : D Float := do
   return t
 
 /-- The run budget: once a unit's agent runs since the human last marked its notice seen reach the
-budget, the human gets one notice. Counted from the ledger, whatever the states say. -/
+budget, the human gets one notice. Counted from the ledger, whatever the states say. A release unit
+never ends, so its count starts again at each release: it then counts attempts at the next one. -/
 def checkBudget (unit : String) : D Unit := do
   let e ← read
   let seen ← match (← kvGet s!"budget-seen:{unit}").bind parseFloat? with
     | some t => pure t
     | none => firstStarted
+  let released ← if unit.startsWith "release:" then do
+      let published := (← latestRelease (unit.drop 8).toString).bind (·.publishedAt)
+      pure ((published.map Time.when).getD 0)
+    else pure 0
+  let since := if released > seen then "since its last release" else "since you last looked"
+  let seen := max seen released
   let rows ← q "SELECT COUNT(DISTINCT t.run_id) AS n FROM triggers t JOIN runs r ON r.id = t.run_id
     WHERE t.key LIKE ? AND r.claimed > ?" [s!"owe:{unit}:%", seen]
   let runs := (rows[0]?.map (·.nat "n")).getD 0
@@ -237,7 +244,7 @@ def checkBudget (unit : String) : D Unit := do
   if runs == 0 then return
   let (_, tell) := Budget.run e.bounds.runBudget { runs := runs - 1, noticed }
   unless tell do return
-  let text := s!"{unit} has had {runs} agent runs since you last looked, the run budget: it may be going round in circles. Look at its activity, and mark this notice seen to start the count again."
+  let text := s!"{unit} has had {runs} agent runs {since}, the run budget: it may be going round in circles. Look at its activity, and mark this notice seen to start the count again."
   match unit.splitOn "#" with
   | [repo, n] =>
     match n.toNat? with
