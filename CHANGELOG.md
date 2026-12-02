@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.19.0
+
+- `scripts/setup-repo.sh` waits for each pull request's CI and merges it as the human, leaving it open and saying why if its checks fail; `--review` leaves them for review as before.
+- The kit page shows the macOS runner's state, from a heartbeat `scripts/macos-runner.sh` writes to `control/macos-runner.json`, with its running and waiting jobs, raises a notice when jobs wait while it is offline or a job runs past its timeout, and `forge ci` says why a `macos` job waits; restart `scripts/macos-runner.sh run` on the Mac for the heartbeat.
+
 ## v0.18.2
 
 - A `macos` job whose commit is no longer its pull request's head, as well as `main`'s, passes at once, and one already running stops its GPU suite when the head moves, so a superseded head no longer holds the Mac.
