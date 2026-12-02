@@ -131,6 +131,27 @@ def cases : List (String × T Unit) :=
       ensure (ok && line.startsWith "success") line
       let .error m ← out ((cli w "owner").rerun "lib" none) | throw "a passing commit was run again"
       ensure (has m "CI passes") m),
+   ("forge ci --log: each job's log from the newest run it ran in, a job that never ran in a line, and an unreadable log doesn't stop the rest", do
+      let w ← world
+      let some main ← lift ((w.as "owner").branch "lib" "main") | throw "no main"
+      let part (id : Nat) (event : String) (at_ : Nat) (macos : RunStatus) : Fake.RunPart :=
+        { run := { id, workflow := "checks.yml", status := .success, sha := main.sha, event, created := Fake.stamp at_ },
+          jobs := [{ id := id + 1, name := "build", status := .success, attempt := 1 },
+                   { id := id + 2, name := "macos", status := macos, attempt := 1 },
+                   { id := id + 3, name := "lint", status := .skipped, attempt := 1 }] }
+      let parts := #[part 80000 "pull_request" 100 .success, part 80010 "push" 200 .skipped]
+      w.ref.modify fun x => { x with repos := x.repos.map fun r =>
+        if r.name == "lib" then { r with runs := r.runs.filter (·.run.sha != main.sha) ++ parts } else r }
+      let .ok log ← out ((cli w "owner").ciLogs "lib" none false) | throw "--log failed"
+      ensure (has log "=== lib run 80000, job macos: success" && has log "job 80002" &&
+        has log "=== lib run 80010, job build: success" && !has log "run 80000, job build" &&
+        has log "job checks.yml: lint: skipped") log
+      let c := cli w "owner"
+      let jobLog (r : String) (id : Nat) : Guild.Forge.M String :=
+        if id == 80011 then throw (.status 500 "boom") else c.forge.jobLog r id
+      let c := { c with forge := { c.forge with jobLog } }
+      let .ok log ← out (c.ciLogs "lib" none false) | throw "--log failed when one log couldn't be read"
+      ensure (has log "boom" && has log "job 80002") log),
    ("forge review: approves without open findings, asks for changes with them", do
       let w ← world
       let n ← pullWith w "reviewed" passing

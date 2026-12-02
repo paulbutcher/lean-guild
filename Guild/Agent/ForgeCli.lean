@@ -26,8 +26,8 @@ def usage : String := "usage:
   forge ci <repo> <pr|main>       CI for the pull request's head commit (or main's): success,
                                   failure, running or none, and how many times it was re-run
   forge ci <repo> <pr|main> --log [all]
-                                  the log of each failed job in that run (each job's, if none
-                                  failed): its last 200 lines, or all of them
+                                  the log of each failed job (each job's, if none failed), from
+                                  the newest run it ran in: its last 200 lines, or all of them
   forge ci <repo> <pr|main> --rerun
                                   run that run again, if it failed: only when its log shows the
                                   failure is the runner's, not the code's, and within the limit
@@ -135,20 +135,37 @@ def unstamp (line : String) : String :=
 
 def logLines : Nat := 200
 
+/-- Each job of a commit's runs, as `forge ci` names it, in the order the jobs first appear newest run
+first: its newest run's status, and the newest run in which it ran, if one did. -/
+def logJobs (runs : List (Run × List Job)) : List (String × RunStatus × Option (Run × Job)) :=
+  let runs := runs.mergeSort fun a b => !(a.1.created < b.1.created)
+  let named := runs.flatMap fun (r, js) => js.map fun j => (s!"{r.workflow}: {j.name}", r, j)
+  (named.map (·.1)).eraseDups.filterMap fun key =>
+    let mine := named.filter (·.1 == key)
+    mine.head?.map fun (_, _, newest) => (key, newest.status, (mine.find? (·.2.2.status.ran)).map (·.2))
+
+/-- The log of each job whose newest run failed, or if none did, of each job that ran, from the newest
+run in which it ran, as `forge ci` judges each job by its newest run; one that never ran, or whose log
+can't be read, says so in a line. -/
 def Cli.ciLogs (c : Cli) (repo : Repo) (target : Option Nat) (everything : Bool) : Out String := do
   let sha ← c.headOf repo target
-  let some run := (← liftM' (c.forge.runs repo sha)).head? | refuse s!"no CI run for {sha.take 12} in {repo}"
-  let jobs ← liftM' (c.forge.jobs repo run.id)
-  let failed := jobs.filter (·.status == .failure)
+  let runs ← liftM' (c.forge.runs repo sha)
+  if runs.isEmpty then refuse s!"no CI run for {sha.take 12} in {repo}"
+  let jobs := logJobs (← runs.mapM fun r => do return (r, ← liftM' (c.forge.jobs repo r.id)))
+  let failed := jobs.filter fun (_, s, _) => [RunStatus.failure, .cancelled].contains s
   let mut out := ""
-  for j in if failed.isEmpty then jobs else failed do
-    let lines := ((← liftM' (c.forge.jobLog repo j.id)).splitOn "\n").map unstamp
-    let lines := if !lines.isEmpty && lines.getLast? == some "" then lines.dropLast else lines
+  for (key, newest, ran) in if failed.isEmpty then jobs else failed do
+    let some (run, j) := ran | out := out ++ s!"job {key}: {newest.name}\n"
     out := out ++ s!"=== {repo} run {run.id}, job {j.name}: {j.status.name} ({sha.take 12})\n"
-    let shown := if !everything && lines.length > logLines then
-        s!"(the first {lines.length - logLines} lines are left out; --log all shows them)" :: lines.drop (lines.length - logLines)
-      else lines
-    out := out ++ "\n".intercalate shown ++ "\n"
+    match ← liftM' (ExceptT.lift (c.forge.jobLog repo j.id).run : M _) with
+    | .error e => out := out ++ s!"(no log: {e})\n"
+    | .ok log =>
+      let lines := (log.splitOn "\n").map unstamp
+      let lines := if !lines.isEmpty && lines.getLast? == some "" then lines.dropLast else lines
+      let shown := if !everything && lines.length > logLines then
+          s!"(the first {lines.length - logLines} lines are left out; --log all shows them)" :: lines.drop (lines.length - logLines)
+        else lines
+      out := out ++ "\n".intercalate shown ++ "\n"
   return out
 
 /-- Runs the newest run for the head again, if it failed, and if the head's re-runs, counted from

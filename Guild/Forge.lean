@@ -165,6 +165,11 @@ def RunStatus.finished : RunStatus → Bool
   | .success | .failure | .cancelled | .skipped => true
   | _ => false
 
+/-- Whether a job has started, and so has a log. -/
+def RunStatus.ran : RunStatus → Bool
+  | .waiting | .skipped | .blocked => false
+  | _ => true
+
 /-- A CI run. Re-running it keeps the run, and raises its jobs' attempts. -/
 structure Run where
   id : Nat

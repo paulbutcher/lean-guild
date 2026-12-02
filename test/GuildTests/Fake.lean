@@ -270,7 +270,10 @@ def as (ref : IO.Ref World) (who : String) : Forge where
     match (← repoOf repo).runs.find? (·.run.id == id) with
     | some p => pure p.jobs
     | none => fail 404 s!"no run {id}"
-  jobLog _ job := run ref do return s!"job {job}"
+  jobLog repo job := run ref do
+    match ((← repoOf repo).runs.toList.flatMap (·.jobs)).find? (·.id == job) with
+    | some j => if j.status.ran then return s!"job {job}" else fail 404 "job has not been executed yet"
+    | none => return s!"job {job}"
   releases repo := run ref do return (← repoOf repo).releases
   tags repo := run ref do return (← repoOf repo).tags
   compare repo base head := run ref do
