@@ -271,6 +271,25 @@ def releases : List (String × (T → Check)) := [
     mergedIn t 4 5 mainSha
     same (← release t) (some ("no entry", ["core"]))
     ensure (!(← t.commentsOn core 5).any (has · "Released in")) "not recorded as released"),
+  ("a ready-for-release label a release has completed is taken off, and owed again for later work", fun t => do
+    setUp t
+    -- Labelled just after a release that holds its work, and said so.
+    t.issue core 5 "scale" ["request", "accepted", "ready-for-release", "not-verified"] (events :=
+      [← t.label "ready-for-release" true 500, ← t.comment "core" 400 (released "v0.2.0"),
+       ← t.label "not-verified" true 300 "scale"])
+    t.pull core 7 "core" (body := "Refs #5") (isOpen := false) (merged := some 100)
+    t.evaluate core 5
+    ensure (has ((← t.descriptions "core").headD "") "take ready-for-release off and add it again") "the stale label's step"
+    discard <| release t
+    same (← t.labelsOf core 5) ["request", "accepted", "not-verified"]
+    t.clearCache
+    t.evaluate core 5
+    ensure (((← t.io (q "SELECT description FROM obligations WHERE agent='core'"))[0]?.map (·.str "description")).getD ""
+      |> (has · "(merged): label it ready-for-release")) "owed again"
+    t.addLabel core 5 "ready-for-release"
+    t.add core 5 (← t.label "ready-for-release" true 0)
+    t.evaluate core 5
+    same (← t.state s!"{core}#5") (some ("ready", ["unit:release"]))),
   ("a heading the gatekeeper would refuse is the owner's", fun t => do
     setUp t
     changelog t "## v0.2.1\n\n- b.\n\n## v0.2.0\n"

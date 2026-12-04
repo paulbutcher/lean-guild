@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.19.3
+
+- A `ready-for-release` label that a recorded release already completed is taken off, so later work for the issue can be labelled again.
+
 ## v0.19.2
 
 - A release unit's run budget counts only the runs since its repository's newest release, so a repository that releases often no longer raises the notice.

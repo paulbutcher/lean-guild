@@ -33,6 +33,9 @@ structure Facts where
   merged : Bool := false
   /-- `ready-for-release`, on a repository that releases, and no release since it was added. -/
   rfr : Bool := false
+  /-- `ready-for-release`, on a repository that releases, and a release since it was added: a label
+  the kit could not take off. -/
+  stale : Bool := false
   /-- A `Released in vX.Y.Z` comment, or, for an issue labelled ready-for-release, a release tag
   at main's head, which must hold its work. -/
   released : Bool := false
@@ -49,13 +52,14 @@ structure Facts where
   deriving DecidableEq, Repr, Inhabited
 
 /-- Facts that only one kind reads are left at their default for the others, and `not-verified`
-only follows a release. -/
+only follows a release, and a `ready-for-release` label awaits a release or is stale, not both. -/
 def Facts.valid (f : Facts) : Bool :=
   (f.kind == .request || !(f.counter || f.verified || f.notVerified)) &&
   (f.kind == .releaseDecision || !f.overtaken) &&
   (f.kind == .milestone || !f.unreported) &&
   (f.kind == .recommendation || !f.adopted) &&
-  (f.released || !f.notVerified)
+  (f.released || !f.notVerified) &&
+  !(f.rfr && f.stale)
 
 inductive Name
   | inReview | closedUnreleased | closed | overtaken | withHuman
@@ -138,7 +142,9 @@ def state (f : Facts) : State :=
       else { name := .released, holders := [.owner], step := "its release is out: close it" }
     else if f.merged then
       { name := .merged, holders := [.owner],
-        step := "label it ready-for-release, with its CHANGELOG.md entry" }
+        step := if f.stale then "take ready-for-release off and add it again, with its CHANGELOG.md \
+            entry: the label is from before its last release"
+          else "label it ready-for-release, with its CHANGELOG.md entry" }
     else
       { name := .toDo, holders := [.owner], quiet := true,
         step := "work on it: a pull request with a Refs line, or say what it waits for (a \

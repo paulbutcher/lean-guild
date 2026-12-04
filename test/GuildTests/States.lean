@@ -28,13 +28,13 @@ open Guild.Issue
 def finished : Name → Bool | .closed => true | _ => false
 
 theorem told : ∀ f : Facts, f.valid → GuildTests.told state finished f := by
-  intro ⟨a, b, c, d, e, g, h, i, j, k, l, m, n, o⟩; revert a b c d e g h i j k l m n o; decide +kernel
+  intro ⟨a, b, c, d, e, g, h, i, j, k, l, m, n, o, p⟩; revert a b c d e g h i j k l m n o p; decide +kernel
 
 theorem movesOn : ∀ f : Facts, f.valid → GuildTests.movesOn Facts.valid state steps f := by
-  intro ⟨a, b, c, d, e, g, h, i, j, k, l, m, n, o⟩; revert a b c d e g h i j k l m n o; decide +kernel
+  intro ⟨a, b, c, d, e, g, h, i, j, k, l, m, n, o, p⟩; revert a b c d e g h i j k l m n o p; decide +kernel
 
 theorem canFinish : ∀ f : Facts, f.valid → GuildTests.canFinish state steps 12 f := by
-  intro ⟨a, b, c, d, e, g, h, i, j, k, l, m, n, o⟩; revert a b c d e g h i j k l m n o; decide +kernel
+  intro ⟨a, b, c, d, e, g, h, i, j, k, l, m, n, o, p⟩; revert a b c d e g h i j k l m n o p; decide +kernel
 
 theorem adopted_blocked (f : Facts) (hk : f.kind = .recommendation) (ha : f.adopted = true)
     (ho : f.isOpen = true) (hb : f.hold = .blocked) :

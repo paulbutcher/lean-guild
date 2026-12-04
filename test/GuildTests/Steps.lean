@@ -49,7 +49,7 @@ def steps (f : Facts) : List Facts :=
     if f.kind == .request then
       [{ f with verified := true }, { f with notVerified := true }, { f with hold := .blocked }]
     else [{ f with isOpen := false }]
-  | .merged => [{ f with rfr := true }]
+  | .merged => [{ f with rfr := true, stale := false }]
   | .toDo =>
     [{ f with isOpen := false }, { f with openPr := true }, { f with hold := .blocked },
      { f with hold := .waiting }, { f with hold := .human }]

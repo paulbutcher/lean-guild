@@ -320,13 +320,15 @@ def issueFacts (it : Item) (b : Blocked) : D (Issue.Facts × Who) := do
       !it.has "accepted" && !it.has "counter-proposal")
   let openPr := (← openRefs it.repo).contains it.n
   let merged ← if it.owner.isSome && e.hasCi it.repo then mergedSince it b.unblockedAt else pure false
+  let rfr := e.hasCi it.repo && (← awaitsRelease it)
   let notVerified := kind == .request && !released.isEmpty && it.has "not-verified" &&
     (match nv, released.getLast? with
      | some n, some (time, _) => Time.when n.time > Time.when time
      | _, _ => false)
   let f : Issue.Facts :=
     { isOpen := it.isOpen, kind, untriaged, counter := kind == .request && it.has "counter-proposal",
-      hold, openPr, merged, rfr := e.hasCi it.repo && (← awaitsRelease it), released := !released.isEmpty,
+      hold, openPr, merged, rfr, stale := e.hasCi it.repo && it.has "ready-for-release" && !rfr,
+      released := !released.isEmpty,
       verified := kind == .request && it.has "verified", notVerified, overtaken,
       unreported := !reviewers.isEmpty,
       adopted := kind == .recommendation && (blockedByLines e it).any (some ·.writer == e.coordinator?) }

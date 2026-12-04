@@ -180,6 +180,8 @@ def handle (event : String) (payload : Json) : D Unit := do
       evaluateRelease repo
     if ["opened", "closed", "reopened", "milestoned", "demilestoned"].contains action then
       evaluateMilestones
+  -- A `Released in` comment may complete the label.
+  if event == "issue_comment" && (labelsOf item).contains "ready-for-release" then evaluateRelease repo
 
 /-! ## Activity -/
 

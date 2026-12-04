@@ -56,8 +56,8 @@ theorem Issue.handOffs : ∀ f : Guild.Issue.Facts, f.valid →
       !handOff (Guild.Issue.state f) (Guild.Issue.state g) ||
         (f.hold == .upstream && (f.kind == .milestone || f.kind == .releaseDecision) &&
           (g.kind == .milestone && !g.unreported || g.kind == .task))) := by
-  intro ⟨a, b, c, d, e, g, h, i, j, k, l, m, n, o⟩
-  revert a b c d e g h i j k l m n o; decide +kernel
+  intro ⟨a, b, c, d, e, g, h, i, j, k, l, m, n, o, p⟩
+  revert a b c d e g h i j k l m n o p; decide +kernel
 
 /-- Neither hand-off repeats: no step owes a milestone review again, or makes an issue a release
 decision. -/
@@ -65,8 +65,8 @@ theorem Issue.handOffsOnce : ∀ f : Guild.Issue.Facts, f.valid →
     (Issue.steps f).all (fun g =>
       (!g.unreported || f.unreported) &&
         (g.kind != .releaseDecision || f.kind == .releaseDecision)) := by
-  intro ⟨a, b, c, d, e, g, h, i, j, k, l, m, n, o⟩
-  revert a b c d e g h i j k l m n o; decide +kernel
+  intro ⟨a, b, c, d, e, g, h, i, j, k, l, m, n, o, p⟩
+  revert a b c d e g h i j k l m n o p; decide +kernel
 
 /-! ## Re-runs -/
 
