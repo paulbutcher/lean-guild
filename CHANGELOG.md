@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.19.4
+
+- While the owner's pull request that fixes a failing main is merging, the owner isn't woken for main failing unless that pull request fails.
+
 ## v0.19.3
 
 - A `ready-for-release` label that a recorded release already completed is taken off, so later work for the issue can be labelled again.
