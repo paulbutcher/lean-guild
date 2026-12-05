@@ -118,7 +118,11 @@ open Guild.Release
 def steps (f : Facts) : List Facts :=
   let released := { f with unreleased := false, rfr := false, heading := .none, mainCi := .success, mainCiLate := false }
   match (state f).name with
-  | .mainFailing | .mainCiStuck => [{ f with mainCi := .running, mainCiLate := false }]
+  | .mainFailing =>
+    let fixed := { f with mainCi := .running, mainCiLate := false, mainFix := false }
+    -- As an entry: the owner's pull request merges or ends unmerged, or the owner opens one.
+    if f.mainFix then [fixed, { f with mainFix := false }] else [fixed, { f with mainFix := true }]
+  | .mainCiStuck => [{ f with mainCi := .running, mainCiLate := false }]
   | .held => [{ f with held := false }]
   | .mainCiRunning =>
     [{ f with mainCi := .success, mainCiLate := false },

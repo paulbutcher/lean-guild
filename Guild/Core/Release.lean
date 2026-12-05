@@ -38,6 +38,9 @@ structure Facts where
   /-- The owner's fix to the entry under way: its open pull request changes CHANGELOG.md, its merge is
   scheduled, and its CI hasn't failed. -/
   fix : Bool := false
+  /-- The owner's fix to main under way: its open pull request to main was pushed after main's head,
+  its merge is scheduled, and its CI hasn't failed. -/
+  mainFix : Bool := false
   deriving DecidableEq, Repr, Inhabited
 
 /-- Whether commits, given as the paths each changed, add changelog lines and nothing else, leaving
@@ -74,8 +77,12 @@ def fixing (n : Name) : State :=
 
 def state (f : Facts) : State :=
   if f.mainCi == .failure then
-    { name := .mainFailing, holders := [.owner],
-      step := "CI failed on main: fix it before anything else" }
+    if f.mainFix then
+      { name := .mainFailing, holders := [.pr], step := "the owner's fix to main is merging" }
+    else
+      { name := .mainFailing, holders := [.owner],
+        step := "CI failed on main: fix it before anything else; while your pull request that fixes \
+          it is merging, you're woken only if it fails" }
   else if !f.unreleased || (!f.rfr && f.heading == .none) then { name := .upToDate }
   else if f.held then { name := .held, holders := [.held] }
   else if f.mainCi == .running || f.mainCi == .none then

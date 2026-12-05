@@ -369,8 +369,7 @@ def pullFacts (it : Item) (b : Blocked) : D (Pull.Facts × Who × List Owed) := 
   let e ← read
   let t ← now
   let tm := e.timings
-  let pushes := it.events.filter fun ev => match ev.event with | .push => true | _ => false
-  let pushed := Time.when ((pushes.getLast?.map (·.time)).getD it.pull.createdAt)
+  let pushed := it.pushed
   let (ci, late, ciAt, failing) ← if e.hasCi it.repo then do
       let (s, at_) ← ciSettled it.repo it.head
       let going := s == .running || s == .failing
@@ -470,17 +469,22 @@ def releaseFacts (repo : String) (items : List Forge.Issue) : D (Release.Facts �
     | none => .none
     | some en => if expected.any (· != en) then .wrong else .right
   let level3 ← atLevel3 repo
-  let fix ← if heading == .right then pure none else
+  -- The owner's pull request to main, merging and not failing, that `fixes` says is a fix.
+  let ownerFix (fixes : Item → D Bool) : D (Option String) :=
     (items.filter fun i => i.isPull && some i.author == e.owner? repo).findSomeM? fun i => do
       let some it ← readItem repo i.number | return none
       if it.pull.baseRef != "main" || !it.mergeScheduled || (← it.ci) matches .failure | .failing then return none
-      return if (← it.files).contains "CHANGELOG.md" then some it.at_ else none
+      return if ← fixes it then some it.at_ else none
+  let fix ← if heading == .right then pure none else ownerFix fun it => return (← it.files).contains "CHANGELOG.md"
+  -- Pushed after main's head, it has main's failing commit to fix.
+  let mainFix ← if ci != .failure then pure none else
+    ownerFix fun it => return main.any (Time.when ·.timestamp < it.pushed)
   let f : Release.Facts :=
     { mainCi := match ci with
         | .none => .none | .running | .failing => .running | .failure => .failure | .success => .success,
       mainCiLate := late, unreleased, rfr := !ready.isEmpty, heading, held := !held.isEmpty, level3,
       decision := items.any fun i => !i.isPull && some i.author == e.coordinator? && i.title == s!"Release {repo}",
-      fix := fix.isSome }
+      fix := fix.isSome, mainFix := mainFix.isSome }
   let names := " ".intercalate (ready.map (toString ·.n))
   let ownerNote ← if heading == .wrong then
       pure s!" (`forge version` gives {expected.getD "?"}; CHANGELOG.md heads {entry.getD "?"})"
@@ -500,7 +504,7 @@ def releaseFacts (repo : String) (items : List Forge.Issue) : D (Release.Facts �
   let what := if !ready.isEmpty then s!", completing {", ".intercalate (ready.map (·.at_))}"
     else s!"; nothing is labelled ready-for-release, but CHANGELOG.md on main heads {entry.getD "?"}, above its last release"
   let who : Who :=
-    { roles := [(.owner, (e.owner? repo).toList), (.coordinator, [e.coordinator?.getD e.human]), (.pr, fix.toList)],
+    { roles := [(.owner, (e.owner? repo).toList), (.coordinator, [e.coordinator?.getD e.human]), (.pr, (mainFix <|> fix).toList)],
       notes := [(.owner, ownerNote), (.coordinator, how ++ what)],
       recheck := if (ci == .none || going) && !late then
           some (since + if ci == .none then tm.noCi else tm.ciLate) else none }

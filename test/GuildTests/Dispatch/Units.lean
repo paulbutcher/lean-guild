@@ -122,36 +122,45 @@ def changelog (t : T) (text : String) (ref := "main") : IO Unit := t.file core "
 
 theorem no_entry_needs_code_since_the_tag (f : Release.Facts) :
     (Release.state f).name = .noEntry → f.unreleased = true := by
-  cases f with | mk ci late unreleased rfr heading held level3 decision fix =>
+  cases f with | mk ci late unreleased rfr heading held level3 decision fix mainFix =>
   cases ci <;> cases late <;> cases unreleased <;> cases rfr <;> cases heading <;> cases held <;>
-    cases level3 <;> cases decision <;> cases fix <;> decide
+    cases level3 <;> cases decision <;> cases fix <;> cases mainFix <;> decide
 
 /-- While the owner's fix to the entry is merging, the entry waits on its pull request, not on an
 agent, so no one is woken for a step already taken. -/
 theorem a_fix_under_way_wakes_no_one (f : Release.Facts) (h : f.fix = true)
     (e : (Release.state f).name = .noEntry ∨ (Release.state f).name = .wrongEntry) :
     (Release.state f).holders.all (!·.isAgent) = true := by
-  cases f with | mk ci late unreleased rfr heading held level3 decision fix =>
+  cases f with | mk ci late unreleased rfr heading held level3 decision fix mainFix =>
   subst h; revert e
   cases ci <;> cases late <;> cases unreleased <;> cases rfr <;> cases heading <;> cases held <;>
-    cases level3 <;> cases decision <;> decide
+    cases level3 <;> cases decision <;> cases mainFix <;> decide
 
 theorem without_a_fix_the_entry_is_the_owners (f : Release.Facts) (h : f.fix = false)
     (e : (Release.state f).name = .noEntry ∨ (Release.state f).name = .wrongEntry) :
     (Release.state f).holders = [.owner] := by
-  cases f with | mk ci late unreleased rfr heading held level3 decision fix =>
+  cases f with | mk ci late unreleased rfr heading held level3 decision fix mainFix =>
   subst h; revert e
   cases ci <;> cases late <;> cases unreleased <;> cases rfr <;> cases heading <;> cases held <;>
-    cases level3 <;> cases decision <;> decide
+    cases level3 <;> cases decision <;> cases mainFix <;> decide
 
 /-- A fix under way changes nothing but who holds the entry. -/
 theorem a_fix_changes_only_the_entry (f : Release.Facts) (b : Bool)
     (n : (Release.state f).name ≠ .noEntry) (w : (Release.state f).name ≠ .wrongEntry) :
     (Release.state { f with fix := b }).key = (Release.state f).key := by
-  cases f with | mk ci late unreleased rfr heading held level3 decision fix =>
+  cases f with | mk ci late unreleased rfr heading held level3 decision fix mainFix =>
   revert n w
   cases ci <;> cases late <;> cases unreleased <;> cases rfr <;> cases heading <;> cases held <;>
-    cases level3 <;> cases decision <;> cases fix <;> cases b <;> decide
+    cases level3 <;> cases decision <;> cases fix <;> cases mainFix <;> cases b <;> decide
+
+theorem main_failing_waits_on_the_owners_fix (f : Release.Facts) (h : f.mainCi = .failure) :
+    (Release.state f).holders = if f.mainFix then [.pr] else [.owner] := by
+  simp [Release.state, h]; split <;> rfl
+
+/-- A fix to main changes nothing but who holds main failing. -/
+theorem a_main_fix_changes_only_main_failing (f : Release.Facts) (b : Bool) (h : f.mainCi ≠ .failure) :
+    Release.state { f with mainFix := b } = Release.state f := by
+  simp [Release.state, h]
 
 theorem code_since_the_tag_is_unreleased (since : List (List String)) (ps : List String) (p : String)
     (hp : p ∈ ps) (h : p ≠ "CHANGELOG.md") : Release.changelogOnly (since ++ [ps]) = false := by
@@ -180,6 +189,32 @@ def releases : List (String × (T → Check)) := [
   ("9: CI failing on main", fun t => do
     setUp t
     t.status core mainSha .failure
+    same (← release t) (some ("main failing", ["core"]))
+    ensure (has ((← t.descriptions "core").headD "") "while your pull request that fixes it is merging, you're woken only if it fails") "the step"),
+  ("the owner's fix to main, merging, holds main failing until its CI fails", fun t => do
+    setUp t
+    t.status core mainSha .failure
+    t.pull core 20 "core" (sha := sha 'f') (events := [← t.event .scheduleMerge "core" 60])
+    t.evaluate core 20
+    same (← release t) (some ("main failing", ["unit:pr"]))
+    t.pass 1800
+    t.wakeDue
+    same (← release t) (some ("main failing", ["unit:pr"]))
+    ensure (!(← t.descriptions "core").any (has · "CI failed on main")) s!"the owner was woken while it merged: {← t.descriptions "core"}"
+    t.status core (sha 'f') .failure
+    t.clearCache
+    t.evaluate core 20
+    same (← t.state s!"release:{core}") (some ("main failing", ["core"]))
+    same ((← t.descriptions "core").filter (has · "CI failed on main")).length 1),
+  ("a pull request pushed before main failed doesn't hold it", fun t => do
+    setUp t
+    t.pull core 20 "core" (sha := sha 'f') (events := [← t.event .scheduleMerge "core" 60])
+    t.main core (sha := mainSha) (ago := 0)
+    t.status core mainSha .failure
+    same (← release t) (some ("main failing", ["core"]))
+    -- Unscheduled, it isn't merging.
+    t.main core (sha := mainSha) (ago := 86400)
+    t.add core 20 (← t.event .cancelScheduledMerge "core" 0)
     same (← release t) (some ("main failing", ["core"]))),
   ("a failure on main while the run's other job waits is CI's, and wakes the owner once", fun t => do
     setUp t

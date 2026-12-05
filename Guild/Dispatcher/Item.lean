@@ -167,6 +167,11 @@ def released (e : Env) (it : Item) : List (String × String) :=
       (releasedIn body).map (time, ·)
     else none
 
+/-- When its head was last pushed: its creation, before any push. -/
+def pushed (it : Item) : Float :=
+  Time.when (((it.events.filter fun e => match e.event with | .push => true | _ => false).getLast?.map (·.time)).getD
+    it.pull.createdAt)
+
 /-- The latest schedule or cancellation decides. -/
 def mergeScheduled (it : Item) : Bool :=
   match (it.events.filter fun e => match e.event with
